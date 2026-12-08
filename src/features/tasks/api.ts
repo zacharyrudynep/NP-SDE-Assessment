@@ -35,3 +35,15 @@ export async function deleteTask(id: string): Promise<void> {
     throw Object.assign(new Error('Task not found'), { code: 'PGRST116' })
   }
 }
+
+/** Re-inserts a just-deleted task with its original id, order and creation time (for Undo). */
+export async function restoreTask(task: Task): Promise<Task> {
+  const { id, title, description, status, priority, due_date, position, created_at } = task
+  const { data, error } = await getSupabase()
+    .from('tasks')
+    .insert({ id, title, description, status, priority, due_date, position, created_at })
+    .select(COLUMNS)
+    .single()
+  if (error) throw error
+  return data as Task
+}

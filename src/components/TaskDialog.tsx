@@ -1,6 +1,7 @@
-import { Loader2, Trash2, X } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { Clock, Loader2, Trash2, X } from 'lucide-react'
+import { useEffect, useId, useRef, useState, type FormEvent, type MutableRefObject } from 'react'
 import { COLUMNS, PRIORITY_LABEL } from '../features/tasks/columns'
+import { formatRelative } from '../features/tasks/dates'
 import { describeDataError } from '../features/tasks/errors'
 import { useTaskMutations } from '../features/tasks/queries'
 import {
@@ -34,6 +35,10 @@ export function TaskDialog({ state, userId, onClose }: { state: DialogState; use
   const ref = useRef<HTMLDialogElement>(null)
   const mutations = useTaskMutations(userId)
   const busy = mutations.create.isPending || mutations.update.isPending || mutations.remove.isPending
+  // The form decides whether closing is safe (it knows about unsaved edits).
+  const closeRequestRef = useRef<() => void>(() => onClose())
+  // Editing opens as a side panel on larger screens; creating stays a centred dialog.
+  const variant = state?.mode === 'edit' ? 'drawer' : 'modal'
 
   // Sync the native <dialog> (focus trap, Escape, backdrop) with React state.
   useEffect(() => {
@@ -43,22 +48,23 @@ export function TaskDialog({ state, userId, onClose }: { state: DialogState; use
     else if (!state && dialog.open) dialog.close()
   }, [state])
 
-  const requestClose = () => {
-    if (!busy) onClose()
-  }
-
   return (
     <dialog
       ref={ref}
+      data-variant={variant}
       aria-labelledby="task-dialog-title"
       onCancel={(e) => {
-        e.preventDefault() // Escape: close through React state, and never mid-save
-        requestClose()
+        e.preventDefault() // Escape: close through React state, never mid-save
+        closeRequestRef.current()
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) requestClose() // backdrop click
+        if (e.target === e.currentTarget) closeRequestRef.current() // backdrop click
       }}
-      className="mx-0 mt-auto mb-0 max-h-[92dvh] w-full max-w-none overflow-y-auto rounded-t-2xl border border-line bg-surface p-0 text-fg shadow-overlay sm:m-auto sm:w-[calc(100%-2rem)] sm:max-w-lg sm:rounded-2xl backdrop:bg-black/40 backdrop:backdrop-blur-[2px]"
+      className={`mx-0 mt-auto mb-0 max-h-[92dvh] w-full max-w-none overflow-y-auto rounded-t-2xl border border-line bg-surface p-0 text-fg shadow-overlay backdrop:bg-black/50 backdrop:backdrop-blur-[2px] ${
+        variant === 'drawer'
+          ? 'sm:my-0 sm:mr-0 sm:ml-auto sm:h-dvh sm:max-h-dvh sm:w-[30rem] sm:rounded-none sm:border-y-0 sm:border-r-0'
+          : 'sm:m-auto sm:w-[calc(100%-2rem)] sm:max-w-lg sm:rounded-2xl'
+      }`}
     >
       {state && (
         <TaskForm
@@ -68,7 +74,7 @@ export function TaskDialog({ state, userId, onClose }: { state: DialogState; use
           mutations={mutations}
           busy={busy}
           onClose={onClose}
-          requestClose={requestClose}
+          closeRequestRef={closeRequestRef}
         />
       )}
     </dialog>
@@ -80,23 +86,37 @@ function TaskForm({
   mutations,
   busy,
   onClose,
-  requestClose,
+  closeRequestRef,
 }: {
   state: NonNullable<DialogState>
   mutations: ReturnType<typeof useTaskMutations>
   busy: boolean
   onClose: () => void
-  requestClose: () => void
+  closeRequestRef: MutableRefObject<() => void>
 }) {
   const ids = useId()
   const toast = useToast()
-  const { create, update, remove } = mutations
+  const { create, update, remove, restore } = mutations
   const editing = state.mode === 'edit' ? state.task : null
 
-  const [draft, setDraft] = useState<TaskDraft>(() => (editing ? toDraft(editing) : emptyDraft(state.mode === 'create' ? state.status : 'todo')))
+  const [initial] = useState<TaskDraft>(() => (editing ? toDraft(editing) : emptyDraft(state.mode === 'create' ? state.status : 'todo')))
+  const [draft, setDraft] = useState<TaskDraft>(initial)
   const [errors, setErrors] = useState<DraftErrors>({})
   const [saveError, setSaveError] = useState<string | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false)
+
+  const dirty = (Object.keys(draft) as (keyof TaskDraft)[]).some((k) => draft[k].trim() !== initial[k].trim())
+
+  // Closing with unsaved edits asks first instead of silently throwing them away.
+  const requestClose = () => {
+    if (busy) return
+    if (dirty) setConfirmingDiscard(true)
+    else onClose()
+  }
+  useEffect(() => {
+    closeRequestRef.current = requestClose
+  })
 
   const set = <K extends keyof TaskDraft>(key: K, value: TaskDraft[K]) => {
     setDraft((d) => ({ ...d, [key]: value }))
@@ -129,8 +149,21 @@ function TaskForm({
     if (!editing) return
     setSaveError(null)
     try {
-      await remove.mutateAsync(editing.id)
-      toast({ kind: 'success', title: 'Task deleted', description: editing.title })
+      const deleted = editing
+      await remove.mutateAsync(deleted.id)
+      toast({
+        kind: 'success',
+        title: 'Task deleted',
+        description: deleted.title,
+        action: {
+          label: 'Undo',
+          onClick: () =>
+            restore.mutate(deleted, {
+              onSuccess: () => toast({ kind: 'success', title: 'Task restored' }),
+              onError: (error) => toast({ kind: 'error', title: "Couldn't restore the task", description: describeDataError(error) }),
+            }),
+        },
+      })
       onClose()
     } catch (error) {
       setConfirmingDelete(false)
@@ -139,10 +172,10 @@ function TaskForm({
   }
 
   return (
-    <form onSubmit={submit} noValidate>
+    <form onSubmit={submit} noValidate className="flex min-h-full flex-col">
       <header className="relative flex items-center justify-between border-b border-line px-5 py-4 after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:bg-linear-to-r after:from-(--grad-from) after:to-(--grad-to)">
         <h2 id="task-dialog-title" className="font-quest text-lg font-bold">
-          {editing ? 'Edit task' : 'New task'}
+          {editing ? 'Task details' : 'New task'}
         </h2>
         <button
           type="button"
@@ -154,7 +187,21 @@ function TaskForm({
         </button>
       </header>
 
-      <div className="space-y-4 px-5 py-5">
+      {editing && (
+        <p className="flex items-center gap-1.5 border-b border-line bg-surface-sunken/60 px-5 py-2.5 text-xs text-fg-subtle">
+          <Clock className="size-3.5" aria-hidden />
+          <span>
+            Created <time dateTime={editing.created_at} title={new Date(editing.created_at).toLocaleString()}>{formatRelative(editing.created_at)}</time>
+            {editing.updated_at !== editing.created_at && (
+              <>
+                {' · '}Updated <time dateTime={editing.updated_at} title={new Date(editing.updated_at).toLocaleString()}>{formatRelative(editing.updated_at)}</time>
+              </>
+            )}
+          </span>
+        </p>
+      )}
+
+      <div className="flex-1 space-y-4 px-5 py-5">
         {saveError && (
           <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200">
             {saveError}
@@ -236,7 +283,20 @@ function TaskForm({
         </div>
       </div>
 
-      <footer className="flex items-center gap-2 border-t border-line px-5 py-4">
+      {confirmingDiscard ? (
+        <footer role="alertdialog" aria-label="Discard changes?" className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-line bg-surface px-5 py-4">
+          <span className="text-sm text-fg-muted">Discard your unsaved changes?</span>
+          <div className="ml-auto flex items-center gap-2">
+            <button type="button" autoFocus onClick={() => setConfirmingDiscard(false)} className="rounded-lg px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface-hover">
+              Keep editing
+            </button>
+            <button type="button" onClick={onClose} className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-500">
+              Discard
+            </button>
+          </div>
+        </footer>
+      ) : (
+      <footer className="sticky bottom-0 flex items-center gap-2 border-t border-line bg-surface px-5 py-4">
         {editing &&
           (confirmingDelete ? (
             <div className="flex items-center gap-2">
@@ -279,6 +339,7 @@ function TaskForm({
           </button>
         </div>
       </footer>
+      )}
     </form>
   )
 }

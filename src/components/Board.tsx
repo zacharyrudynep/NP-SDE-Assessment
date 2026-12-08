@@ -23,8 +23,11 @@ import { COLUMNS, STATUS_LABEL, type ColumnDef } from '../features/tasks/columns
 import { dueState, todayIso } from '../features/tasks/dates'
 import { describeDataError } from '../features/tasks/errors'
 import { planMove, tasksInColumn } from '../features/tasks/position'
+import { isFiltering, matchesFilters, NO_FILTERS } from '../features/tasks/filters'
 import { useMoveTask, useTasks } from '../features/tasks/queries'
+import { useFilters } from '../features/tasks/useFilters'
 import { TASK_STATUSES, type Task, type TaskStatus } from '../types/task'
+import { FilterBar } from './FilterBar'
 import { TaskCard, TaskCardOverlay } from './TaskCard'
 import { TaskDialog, type DialogState } from './TaskDialog'
 import { useToast } from './toast'
@@ -85,8 +88,16 @@ export function Board({ userId }: { userId: string }) {
     toast({ kind: 'error', title: "Couldn't move the task", description: `${message} The card was put back.`, action: { label: 'Try again', onClick: retry } }),
   )
 
+  const { filters, update: updateFilters, set: setFilters } = useFilters()
+  const filtering = isFiltering(filters)
+  const visibleTasks = useMemo(() => {
+    if (!tasks || !filtering) return tasks
+    const today = todayIso()
+    return tasks.filter((t) => matchesFilters(t, filters, today))
+  }, [tasks, filters, filtering])
+
   const byId = useMemo(() => new Map((tasks ?? []).map((t) => [t.id, t])), [tasks])
-  const items = useMemo(() => dragItems ?? (tasks ? groupIds(tasks) : null), [dragItems, tasks])
+  const items = useMemo(() => dragItems ?? (visibleTasks ? groupIds(visibleTasks) : null), [dragItems, visibleTasks])
   const activeTask = activeId ? byId.get(activeId) : undefined
   const overColumn = activeId && items ? containerOf(activeId, items) : null
 
@@ -106,8 +117,8 @@ export function Board({ userId }: { userId: string }) {
   }, [])
 
   const handleDragStart = ({ active }: DragStartEvent) => {
-    if (!tasks) return
-    const grouped = groupIds(tasks)
+    if (!visibleTasks) return
+    const grouped = groupIds(visibleTasks)
     setDragItems(grouped)
     setActiveId(String(active.id))
     dragOrigin.current = containerOf(active.id, grouped)
@@ -144,7 +155,7 @@ export function Board({ userId }: { userId: string }) {
     const current = dragItems
     const origin = dragOrigin.current
     finishDrag()
-    if (!over || !current || !tasks || !origin) return
+    if (!over || !current || !tasks || !visibleTasks || !origin) return
 
     const id = String(active.id)
     const status = containerOf(id, current)
@@ -156,7 +167,7 @@ export function Board({ userId }: { userId: string }) {
     const to = ordered.indexOf(String(over.id))
     if (to !== -1 && from !== to) ordered = arrayMove(ordered, from, to)
 
-    const original = groupIds(tasks)
+    const original = groupIds(visibleTasks)
     const unchanged = status === origin && ordered.join() === original[status].join()
     if (unchanged) return
 
@@ -236,6 +247,23 @@ export function Board({ userId }: { userId: string }) {
           </button>
         </div>
         <BoardStats tasks={tasks} />
+        {tasks && tasks.length > 0 && (
+          <FilterBar
+            filters={filters}
+            onChange={updateFilters}
+            onReset={() => setFilters(NO_FILTERS)}
+            shown={visibleTasks?.length ?? 0}
+            total={tasks.length}
+          />
+        )}
+        {filtering && tasks && tasks.length > 0 && visibleTasks?.length === 0 && (
+          <div role="status" className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-dashed border-line-strong px-4 py-3 text-sm text-fg-muted">
+            <span>No tasks match these filters.</span>
+            <button type="button" onClick={() => setFilters(NO_FILTERS)} className="font-quest text-xs font-bold text-accent hover:text-accent-hover">
+              Clear filters
+            </button>
+          </div>
+        )}
       </div>
 
       <p id="dnd-instructions" className="sr-only">
@@ -286,6 +314,7 @@ export function Board({ userId }: { userId: string }) {
                 column={column}
                 tasks={items ? (items[column.status].map((id) => byId.get(id)).filter(Boolean) as Task[]) : null}
                 boardEmpty={tasks?.length === 0}
+                filtering={filtering}
                 isDropTarget={overColumn === column.status}
                 isDragging={activeId !== null}
                 onAdd={() => openCreate(column.status)}
@@ -316,7 +345,7 @@ function BoardStats({ tasks }: { tasks: Task[] | undefined }) {
       }
     : null
   const tiles = [
-    { label: 'Total quests', short: 'Total', value: stats?.total },
+    { label: 'Total tasks', short: 'Total', value: stats?.total },
     { label: 'In play', short: 'In play', value: stats?.active },
     { label: 'Completed', short: 'Done', value: stats?.done },
     { label: 'Overdue', short: 'Overdue', value: stats?.overdue, alert: !!stats?.overdue },
@@ -375,6 +404,7 @@ function Column({
   column,
   tasks,
   boardEmpty,
+  filtering,
   isDropTarget,
   isDragging,
   onAdd,
@@ -383,6 +413,7 @@ function Column({
   column: ColumnDef
   tasks: Task[] | null
   boardEmpty: boolean
+  filtering: boolean
   isDropTarget: boolean
   isDragging: boolean
   onAdd: () => void
@@ -438,6 +469,8 @@ function Column({
                 >
                   Drop here
                 </li>
+              ) : filtering ? (
+                <li className="rounded-lg border border-dashed border-line px-4 py-6 text-center text-sm text-fg-subtle">No matching tasks</li>
               ) : (
                 <li>
                   <EmptyColumn column={column} boardEmpty={boardEmpty} onAdd={onAdd} />

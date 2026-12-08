@@ -16,15 +16,12 @@ export function LogoMark({ className = 'size-6' }: { className?: string }) {
   )
 }
 
-/** Wordmark in the Main Quest style: tracked eyebrow over a gold Cinzel name. */
+/** Wordmark in the Main Quest style: a gold Cinzel name beside the mark. */
 export function Logo() {
   return (
     <div className="flex items-center gap-2.5">
       <LogoMark />
-      <div className="leading-none">
-        <span className="block font-quest text-[8px] tracking-[0.45em] text-fg-subtle uppercase">Your tasks</span>
-        <span className="text-gold font-quest text-[19px] font-semibold tracking-[0.03em]">Side Quest</span>
-      </div>
+      <span className="text-gold font-quest text-xl leading-none font-semibold tracking-[0.03em]">Side Quest</span>
     </div>
   )
 }

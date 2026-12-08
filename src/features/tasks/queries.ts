@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { describeDataError } from './errors'
 import type { Task } from '../../types/task'
-import { createTask, deleteTask, fetchTasks, updateTask } from './api'
+import { createTask, deleteTask, fetchTasks, restoreTask, updateTask } from './api'
 import { nextPosition, type MovePlan } from './position'
 import type { TaskValues } from './validation'
 
@@ -42,7 +42,12 @@ export function useTaskMutations(userId: string) {
     onSuccess: (_void, id) => qc.setQueryData<Task[]>(key, (old = []) => old.filter((t) => t.id !== id)),
   })
 
-  return { create, update, remove }
+  const restore = useMutation({
+    mutationFn: (task: Task) => restoreTask(task),
+    onSuccess: (task) => qc.setQueryData<Task[]>(key, (old = []) => (old.some((t) => t.id === task.id) ? old : [...old, task])),
+  })
+
+  return { create, update, remove, restore }
 }
 
 export interface MoveInput extends MovePlan {

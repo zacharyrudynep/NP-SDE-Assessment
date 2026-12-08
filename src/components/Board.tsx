@@ -24,9 +24,9 @@ import { dueState, todayIso } from '../features/tasks/dates'
 import { describeDataError } from '../features/tasks/errors'
 import { planMove, tasksInColumn } from '../features/tasks/position'
 import { isFiltering, matchesFilters, NO_FILTERS } from '../features/tasks/filters'
-import { useMoveTask, useTasks } from '../features/tasks/queries'
+import { useLabels, useMoveTask, useTasks } from '../features/tasks/queries'
 import { useFilters } from '../features/tasks/useFilters'
-import { TASK_STATUSES, type Task, type TaskStatus } from '../types/task'
+import { TASK_STATUSES, type Label, type Task, type TaskStatus } from '../types/task'
 import { FilterBar } from './FilterBar'
 import { TaskCard, TaskCardOverlay } from './TaskCard'
 import { TaskDialog, type DialogState } from './TaskDialog'
@@ -88,7 +88,19 @@ export function Board({ userId }: { userId: string }) {
     toast({ kind: 'error', title: "Couldn't move the task", description: `${message} The card was put back.`, action: { label: 'Try again', onClick: retry } }),
   )
 
-  const { filters, update: updateFilters, set: setFilters } = useFilters()
+  const { filters: rawFilters, update: updateFilters, set: setFilters } = useFilters()
+  const { data: labels } = useLabels(userId)
+  const labelsById = useMemo(() => new Map((labels ?? []).map((l) => [l.id, l])), [labels])
+  const labelUsage = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const t of tasks ?? []) for (const id of t.label_ids) counts.set(id, (counts.get(id) ?? 0) + 1)
+    return counts
+  }, [tasks])
+  // Ignore label ids in the URL that no longer exist (e.g. a deleted label).
+  const filters = useMemo(
+    () => (labels ? { ...rawFilters, labels: rawFilters.labels.filter((id) => labelsById.has(id)) } : rawFilters),
+    [rawFilters, labels, labelsById],
+  )
   const filtering = isFiltering(filters)
   const visibleTasks = useMemo(() => {
     if (!tasks || !filtering) return tasks
@@ -229,10 +241,14 @@ export function Board({ userId }: { userId: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="px-4 pt-5 pb-3 sm:px-6 sm:pt-7 sm:pb-5">
-        <div className="flex items-end justify-between gap-4">
-          <div className="min-w-0">
+        <div className="flex items-center justify-between gap-4 lg:gap-6">
+          <div className="min-w-0 shrink-0">
             <p className="font-quest text-[10px] tracking-[0.35em] text-accent uppercase">Quest log</p>
             <h1 className="mt-1 font-quest text-xl font-bold sm:text-2xl">My board</h1>
+          </div>
+          {/* Wide screens: stats sit in the header row, leaving more height for the board. */}
+          <div className="hidden min-w-0 flex-1 lg:block">
+            <BoardStats tasks={tasks} compact />
           </div>
           <button
             type="button"
@@ -246,9 +262,12 @@ export function Board({ userId }: { userId: string }) {
             <kbd className="ml-1 hidden rounded border border-black/20 px-1 font-sans text-[11px] leading-4 font-medium sm:inline">N</kbd>
           </button>
         </div>
-        <BoardStats tasks={tasks} />
+        <div className="lg:hidden">
+          <BoardStats tasks={tasks} />
+        </div>
         {tasks && tasks.length > 0 && (
           <FilterBar
+            labels={labels ?? []}
             filters={filters}
             onChange={updateFilters}
             onReset={() => setFilters(NO_FILTERS)}
@@ -315,6 +334,7 @@ export function Board({ userId }: { userId: string }) {
                 tasks={items ? (items[column.status].map((id) => byId.get(id)).filter(Boolean) as Task[]) : null}
                 boardEmpty={tasks?.length === 0}
                 filtering={filtering}
+                labels={labelsById}
                 isDropTarget={overColumn === column.status}
                 isDragging={activeId !== null}
                 onAdd={() => openCreate(column.status)}
@@ -323,18 +343,18 @@ export function Board({ userId }: { userId: string }) {
             ))}
           </div>
           <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' }}>
-            {activeTask ? <TaskCardOverlay task={activeTask} /> : null}
+            {activeTask ? <TaskCardOverlay task={activeTask} labels={labelsById} /> : null}
           </DragOverlay>
         </DndContext>
       )}
 
-      <TaskDialog state={dialog} userId={userId} onClose={() => setDialog(null)} />
+      <TaskDialog state={dialog} userId={userId} labels={labels ?? []} usage={labelUsage} onClose={() => setDialog(null)} />
     </div>
   )
 }
 
 /** Stat tiles in the Main Quest style: big gold numbers over small-caps labels. */
-function BoardStats({ tasks }: { tasks: Task[] | undefined }) {
+function BoardStats({ tasks, compact = false }: { tasks: Task[] | undefined; compact?: boolean }) {
   const today = todayIso()
   const stats = tasks
     ? {
@@ -346,24 +366,24 @@ function BoardStats({ tasks }: { tasks: Task[] | undefined }) {
     : null
   const tiles = [
     { label: 'Total tasks', short: 'Total', value: stats?.total },
-    { label: 'In play', short: 'In play', value: stats?.active },
+    { label: 'In progress', short: 'In progress', value: stats?.active },
     { label: 'Completed', short: 'Done', value: stats?.done },
     { label: 'Overdue', short: 'Overdue', value: stats?.overdue, alert: !!stats?.overdue },
   ]
   return (
-    <dl className="mt-4 grid grid-cols-4 gap-2 sm:mt-5 sm:gap-3">
+    <dl className={compact ? 'mx-auto grid max-w-3xl grid-cols-4 gap-3' : 'mt-4 grid grid-cols-4 gap-2 sm:mt-5 sm:gap-3'}>
       {tiles.map((t) => (
         <div
           key={t.label}
-          className={`rounded-xl border px-2 py-2.5 text-center sm:py-3.5 ${
+          className={`rounded-xl border px-2 text-center ${compact ? 'py-2' : 'py-2.5 sm:py-3.5'} ${
             t.alert ? 'border-red-500/30 bg-red-500/[0.07]' : 'border-line bg-surface/60'
           }`}
         >
           <dt className="sr-only">{t.label}</dt>
-          <dd className={`font-quest text-xl leading-none font-bold tabular-nums sm:text-[28px] ${t.alert ? 'text-red-500 dark:text-red-400' : 'text-gold'}`}>
+          <dd className={`font-quest leading-none font-bold tabular-nums ${compact ? 'text-[22px]' : 'text-xl sm:text-[28px]'} ${t.alert ? 'text-red-500 dark:text-red-400' : 'text-gold'}`}>
             {t.value ?? '–'}
           </dd>
-          <dd aria-hidden className="mt-1.5 font-quest text-[9px] tracking-[0.1em] text-fg-subtle uppercase sm:text-[11px] sm:tracking-[0.18em]">
+          <dd aria-hidden className={`mt-1.5 font-quest text-fg-subtle uppercase ${compact ? 'text-[10px] tracking-[0.1em] sm:tracking-[0.16em]' : 'text-[9px] tracking-[0.02em] whitespace-nowrap sm:text-[11px] sm:tracking-[0.18em]'}`}>
             <span className="sm:hidden">{t.short}</span>
             <span className="hidden sm:inline">{t.label}</span>
           </dd>
@@ -405,6 +425,7 @@ function Column({
   tasks,
   boardEmpty,
   filtering,
+  labels,
   isDropTarget,
   isDragging,
   onAdd,
@@ -414,6 +435,7 @@ function Column({
   tasks: Task[] | null
   boardEmpty: boolean
   filtering: boolean
+  labels: ReadonlyMap<string, Label>
   isDropTarget: boolean
   isDragging: boolean
   onAdd: () => void
@@ -457,7 +479,7 @@ function Column({
           {/* Scrolls on its own so long columns don't stretch the page; min-h keeps empty columns droppable. */}
           <ul className="-mx-1 flex min-h-24 flex-1 flex-col gap-2 overflow-y-auto px-1 pt-px pb-1">
             {tasks.map((task) => (
-              <TaskCard key={task.id} task={task} onOpen={onOpen} />
+              <TaskCard key={task.id} task={task} labels={labels} onOpen={onOpen} />
             ))}
             {tasks.length === 0 &&
               (isDragging ? (

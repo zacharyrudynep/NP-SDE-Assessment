@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { describeDataError } from './errors'
-import type { Task } from '../../types/task'
-import { createTask, deleteTask, fetchTasks, restoreTask, updateTask } from './api'
+import type { Label, LabelColor, Task } from '../../types/task'
+import { createLabel, createTask, deleteLabel, deleteTask, fetchActivity, fetchLabels, fetchTasks, restoreTask, saveTaskWithLabels, updateTask } from './api'
 import { nextPosition, type MovePlan } from './position'
 import type { TaskValues } from './validation'
 
 export const tasksKey = (userId: string) => ['tasks', userId] as const
+export const labelsKey = (userId: string) => ['labels', userId] as const
+export const activityKey = (taskId: string) => ['activity', taskId] as const
 
 export function useTasks(userId: string) {
   return useQuery({
@@ -27,14 +29,18 @@ export function useTaskMutations(userId: string) {
   const current = () => qc.getQueryData<Task[]>(key) ?? []
 
   const create = useMutation({
-    mutationFn: (values: TaskValues) => createTask({ ...values, position: nextPosition(current(), values.status) }),
+    mutationFn: ({ values, labelIds }: { values: TaskValues; labelIds?: string[] }) =>
+      saveTaskWithLabels(() => createTask({ ...values, position: nextPosition(current(), values.status) }), labelIds),
     onSuccess: (task) => qc.setQueryData<Task[]>(key, (old = []) => [...old, task]),
   })
 
   const update = useMutation({
-    mutationFn: ({ id, values, moveToEnd }: { id: string; values: TaskValues; moveToEnd: boolean }) =>
-      updateTask(id, moveToEnd ? { ...values, position: nextPosition(current(), values.status) } : values),
-    onSuccess: (task) => qc.setQueryData<Task[]>(key, (old = []) => old.map((t) => (t.id === task.id ? task : t))),
+    mutationFn: ({ id, values, moveToEnd, labelIds }: { id: string; values: TaskValues; moveToEnd: boolean; labelIds?: string[] }) =>
+      saveTaskWithLabels(() => updateTask(id, moveToEnd ? { ...values, position: nextPosition(current(), values.status) } : values), labelIds),
+    onSuccess: (task) => {
+      qc.setQueryData<Task[]>(key, (old = []) => old.map((t) => (t.id === task.id ? task : t)))
+      void qc.invalidateQueries({ queryKey: activityKey(task.id) })
+    },
   })
 
   const remove = useMutation({
@@ -43,7 +49,7 @@ export function useTaskMutations(userId: string) {
   })
 
   const restore = useMutation({
-    mutationFn: (task: Task) => restoreTask(task),
+    mutationFn: (task: Task) => restoreTask(task, new Set((qc.getQueryData<Label[]>(labelsKey(userId)) ?? []).map((l) => l.id))),
     onSuccess: (task) => qc.setQueryData<Task[]>(key, (old = []) => (old.some((t) => t.id === task.id) ? old : [...old, task])),
   })
 
@@ -70,6 +76,7 @@ export function useMoveTask(userId: string, onFailure: (message: string, retry: 
       // The moved task carries the status change; any renumbered neighbours follow.
       const moved = updates.find((u) => u.id === taskId)
       const saved = await updateTask(taskId, { status, position: moved?.position })
+      void qc.invalidateQueries({ queryKey: activityKey(taskId) })
       const others = await Promise.all(updates.filter((u) => u.id !== taskId).map((u) => updateTask(u.id, { position: u.position })))
       return [saved, ...others]
     },
@@ -107,4 +114,36 @@ export function useMoveTask(userId: string, onFailure: (message: string, retry: 
   }
 
   return { moveTask, isPending: mutation.isPending }
+}
+
+export function useLabels(userId: string) {
+  return useQuery({ queryKey: labelsKey(userId), queryFn: fetchLabels, staleTime: 60_000, retry: 1 })
+}
+
+export function useLabelMutations(userId: string) {
+  const qc = useQueryClient()
+  const create = useMutation({
+    mutationFn: ({ name, color }: { name: string; color: LabelColor }) => createLabel(name, color),
+    onSuccess: (label) => qc.setQueryData<Label[]>(labelsKey(userId), (old = []) => [...old, label]),
+  })
+  const remove = useMutation({
+    mutationFn: (id: string) => deleteLabel(id),
+    onSuccess: (_void, id) => {
+      qc.setQueryData<Label[]>(labelsKey(userId), (old = []) => old.filter((l) => l.id !== id))
+      // The database removed the label from every task (on delete cascade); mirror that.
+      qc.setQueryData<Task[]>(tasksKey(userId), (old = []) =>
+        old.map((t) => (t.label_ids.includes(id) ? { ...t, label_ids: t.label_ids.filter((l) => l !== id) } : t)),
+      )
+    },
+  })
+  return { create, remove }
+}
+
+export function useActivity(taskId: string | null) {
+  return useQuery({
+    queryKey: activityKey(taskId ?? 'none'),
+    queryFn: () => fetchActivity(taskId as string),
+    enabled: !!taskId,
+    staleTime: 0,
+  })
 }

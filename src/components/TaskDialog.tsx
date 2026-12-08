@@ -12,7 +12,9 @@ import {
   type DraftErrors,
   type TaskDraft,
 } from '../features/tasks/validation'
-import { TASK_PRIORITIES, type Task, type TaskStatus } from '../types/task'
+import { TASK_PRIORITIES, type Label, type Task, type TaskStatus } from '../types/task'
+import { ActivityList } from './ActivityList'
+import { LabelPicker } from './LabelPicker'
 import { useToast } from './toast'
 
 export type DialogState = { mode: 'create'; status: TaskStatus } | { mode: 'edit'; task: Task } | null
@@ -31,7 +33,19 @@ function toDraft(task: Task): TaskDraft {
   }
 }
 
-export function TaskDialog({ state, userId, onClose }: { state: DialogState; userId: string; onClose: () => void }) {
+export function TaskDialog({
+  state,
+  userId,
+  labels,
+  usage,
+  onClose,
+}: {
+  state: DialogState
+  userId: string
+  labels: readonly Label[]
+  usage: ReadonlyMap<string, number>
+  onClose: () => void
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   const mutations = useTaskMutations(userId)
   const busy = mutations.create.isPending || mutations.update.isPending || mutations.remove.isPending
@@ -71,6 +85,9 @@ export function TaskDialog({ state, userId, onClose }: { state: DialogState; use
           // A fresh form (and fresh state) every time the dialog opens.
           key={state.mode === 'edit' ? state.task.id : `new-${state.status}`}
           state={state}
+          userId={userId}
+          labels={labels}
+          usage={usage}
           mutations={mutations}
           busy={busy}
           onClose={onClose}
@@ -83,12 +100,18 @@ export function TaskDialog({ state, userId, onClose }: { state: DialogState; use
 
 function TaskForm({
   state,
+  userId,
+  labels,
+  usage,
   mutations,
   busy,
   onClose,
   closeRequestRef,
 }: {
   state: NonNullable<DialogState>
+  userId: string
+  labels: readonly Label[]
+  usage: ReadonlyMap<string, number>
   mutations: ReturnType<typeof useTaskMutations>
   busy: boolean
   onClose: () => void
@@ -101,12 +124,19 @@ function TaskForm({
 
   const [initial] = useState<TaskDraft>(() => (editing ? toDraft(editing) : emptyDraft(state.mode === 'create' ? state.status : 'todo')))
   const [draft, setDraft] = useState<TaskDraft>(initial)
+  const [initialLabels] = useState<string[]>(() => editing?.label_ids ?? [])
+  const [labelIds, setLabelIds] = useState<string[]>(initialLabels)
   const [errors, setErrors] = useState<DraftErrors>({})
   const [saveError, setSaveError] = useState<string | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [confirmingDiscard, setConfirmingDiscard] = useState(false)
 
-  const dirty = (Object.keys(draft) as (keyof TaskDraft)[]).some((k) => draft[k].trim() !== initial[k].trim())
+  // Labels deleted while the form is open no longer count as a pending change.
+  const liveLabelIds = labelIds.filter((id) => labels.some((l) => l.id === id))
+  const labelsChanged =
+    liveLabelIds.length !== initialLabels.filter((id) => labels.some((l) => l.id === id)).length ||
+    liveLabelIds.some((id) => !initialLabels.includes(id))
+  const dirty = labelsChanged || (Object.keys(draft) as (keyof TaskDraft)[]).some((k) => draft[k].trim() !== initial[k].trim())
 
   // Closing with unsaved edits asks first instead of silently throwing them away.
   const requestClose = () => {
@@ -133,10 +163,10 @@ function TaskForm({
     setSaveError(null)
     try {
       if (editing) {
-        await update.mutateAsync({ id: editing.id, values: result.values, moveToEnd: result.values.status !== editing.status })
+        await update.mutateAsync({ id: editing.id, values: result.values, moveToEnd: result.values.status !== editing.status, labelIds: liveLabelIds })
         toast({ kind: 'success', title: 'Task updated' })
       } else {
-        await create.mutateAsync(result.values)
+        await create.mutateAsync({ values: result.values, labelIds: liveLabelIds })
         toast({ kind: 'success', title: 'Task created' })
       }
       onClose()
@@ -281,6 +311,10 @@ function TaskForm({
             {errors.due_date && <p className="mt-1.5 text-sm text-red-600 dark:text-red-400">{errors.due_date}</p>}
           </div>
         </div>
+
+        <LabelPicker userId={userId} labels={labels} usage={usage} selected={liveLabelIds} onChange={setLabelIds} disabled={busy} />
+
+        {editing && <ActivityList taskId={editing.id} />}
       </div>
 
       {confirmingDiscard ? (

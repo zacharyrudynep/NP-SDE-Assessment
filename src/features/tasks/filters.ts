@@ -8,9 +8,10 @@ export interface TaskFilters {
   query: string
   priorities: TaskPriority[] // empty = any priority
   due: DueFilter | null // null = any due date
+  labels: string[] // label ids; empty = any. A task matches if it has ANY of them.
 }
 
-export const NO_FILTERS: TaskFilters = { query: '', priorities: [], due: null }
+export const NO_FILTERS: TaskFilters = { query: '', priorities: [], due: null, labels: [] }
 
 export const DUE_FILTER_LABEL: Record<DueFilter, string> = {
   overdue: 'Overdue',
@@ -19,7 +20,7 @@ export const DUE_FILTER_LABEL: Record<DueFilter, string> = {
 }
 
 export function isFiltering(f: TaskFilters): boolean {
-  return f.query.trim() !== '' || f.priorities.length > 0 || f.due !== null
+  return f.query.trim() !== '' || f.priorities.length > 0 || f.due !== null || f.labels.length > 0
 }
 
 function dayDiff(a: string, b: string): number {
@@ -38,6 +39,7 @@ export function matchesFilters(task: Task, f: TaskFilters, today: string): boole
     if (!words.every((w) => haystack.includes(w))) return false
   }
   if (f.priorities.length > 0 && !f.priorities.includes(task.priority)) return false
+  if (f.labels.length > 0 && !f.labels.some((l) => task.label_ids.includes(l))) return false
   if (f.due) {
     if (f.due === 'none') return task.due_date === null
     if (!task.due_date || task.status === 'done') return false
@@ -65,6 +67,7 @@ export function filtersFromSearch(search: string): TaskFilters {
     query: (params.get('q') ?? '').slice(0, 200),
     priorities: [...new Set(priorities)],
     due: (DUE_FILTERS as readonly string[]).includes(due ?? '') ? (due as DueFilter) : null,
+    labels: [...new Set((params.get('labels') ?? '').split(',').filter((id) => /^[0-9a-f-]{36}$/i.test(id)))],
   }
 }
 
@@ -73,9 +76,11 @@ export function filtersToSearch(f: TaskFilters, existing = ''): string {
   params.delete('q')
   params.delete('priority')
   params.delete('due')
+  params.delete('labels')
   if (f.query.trim()) params.set('q', f.query)
   if (f.priorities.length) params.set('priority', TASK_PRIORITIES.filter((p) => f.priorities.includes(p)).join(','))
   if (f.due) params.set('due', f.due)
+  if (f.labels.length) params.set('labels', f.labels.join(','))
   const out = params.toString()
   return out ? `?${out}` : ''
 }

@@ -2,7 +2,8 @@ import { ArrowDown, ArrowUp, Equal, Search, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { PRIORITY_LABEL } from '../features/tasks/columns'
 import { DUE_FILTERS, DUE_FILTER_LABEL, isFiltering, type TaskFilters } from '../features/tasks/filters'
-import { TASK_PRIORITIES, type TaskPriority } from '../types/task'
+import { TASK_PRIORITIES, type Label, type TaskPriority } from '../types/task'
+import { LABEL_DOT } from './labelColors'
 
 const PRIORITY_ICON: Record<TaskPriority, typeof ArrowUp> = { high: ArrowUp, normal: Equal, low: ArrowDown }
 
@@ -23,12 +24,14 @@ function Chip({ pressed, onClick, children }: { pressed: boolean; onClick: () =>
 
 /** Search plus priority and due-date filters, styled after the Main Quest filter bar. */
 export function FilterBar({
+  labels,
   filters,
   onChange,
   onReset,
   shown,
   total,
 }: {
+  labels: readonly Label[]
   filters: TaskFilters
   onChange: (patch: Partial<TaskFilters>) => void
   onReset: () => void
@@ -126,6 +129,26 @@ export function FilterBar({
             </Chip>
           ))}
         </div>
+        {labels.length > 0 && (
+          <>
+            <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-line" />
+            <span className="shrink-0 font-quest text-[10px] tracking-[0.2em] text-fg-subtle uppercase">Labels</span>
+            <div role="group" aria-label="Filter by label" className="flex gap-1.5">
+              {labels.map((l) => (
+                <Chip
+                  key={l.id}
+                  pressed={filters.labels.includes(l.id)}
+                  onClick={() =>
+                    onChange({ labels: filters.labels.includes(l.id) ? filters.labels.filter((x) => x !== l.id) : [...filters.labels, l.id] })
+                  }
+                >
+                  <span className={`size-1.5 rounded-full ${LABEL_DOT[l.color]}`} aria-hidden />
+                  <span className="font-sans text-xs font-medium normal-case">{l.name}</span>
+                </Chip>
+              ))}
+            </div>
+          </>
+        )}
         <p role="status" className="ml-auto hidden shrink-0 font-quest text-[10px] tracking-[0.15em] text-fg-subtle uppercase sm:block">
           {active ? `Showing ${shown} of ${total}` : ''}
         </p>

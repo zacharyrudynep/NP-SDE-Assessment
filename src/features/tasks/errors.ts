@@ -11,6 +11,10 @@ export function describeDataError(error: unknown): string {
   if (e.code === '42501') return "You don't have permission to change that task."
   if (e.code === '23514') return 'Some of the task details are invalid. Check the fields and try again.'
   if (e.code === 'PGRST116') return 'That task no longer exists. It may have been deleted in another tab.'
+  if (e.code === 'PGRST200' || /relationship between 'tasks' and 'task_labels'|task_labels|public\.labels|task_activity/i.test(message)) {
+    return 'Labels need a database update. Run supabase/migrations/0002_labels_activity.sql in the Supabase SQL editor.'
+  }
+  if (e.code === '23505' && /labels_user_name_key|duplicate key/i.test(message)) return 'You already have a label with that name.'
   if (e.code === '42P01' || /relation .* does not exist|could not find the table/i.test(message)) {
     return 'The tasks table is missing. Run supabase/migrations/0001_tasks.sql in the Supabase SQL editor.'
   }

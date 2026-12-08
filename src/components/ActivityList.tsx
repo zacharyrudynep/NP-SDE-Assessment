@@ -1,4 +1,4 @@
-import { ArrowRight, Flag, PencilLine, Plus, Tag, Type, CalendarDays, CircleDot } from 'lucide-react'
+import { ArrowRight, Flag, PencilLine, Plus, Tag, Type, CalendarDays, CircleDot, UserMinus, UserPlus } from 'lucide-react'
 import { PRIORITY_LABEL, STATUS_LABEL } from '../features/tasks/columns'
 import { formatDueDate, formatRelative } from '../features/tasks/dates'
 import { useActivity } from '../features/tasks/queries'
@@ -29,6 +29,10 @@ function describe(a: TaskActivity): { icon: typeof Plus; text: React.ReactNode }
       return { icon: Tag, text: <>Added label {b(a.to_value ?? '')}</> }
     case 'label_removed':
       return { icon: Tag, text: <>Removed label {b(a.to_value ?? '')}</> }
+    case 'assignee_added':
+      return { icon: UserPlus, text: <>Assigned {b(a.to_value ?? '')}</> }
+    case 'assignee_removed':
+      return { icon: UserMinus, text: <>Unassigned {b(a.to_value ?? '')}</> }
     default:
       return { icon: CircleDot, text: a.event }
   }

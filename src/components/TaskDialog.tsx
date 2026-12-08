@@ -12,8 +12,10 @@ import {
   type DraftErrors,
   type TaskDraft,
 } from '../features/tasks/validation'
-import { TASK_PRIORITIES, type Label, type Task, type TaskStatus } from '../types/task'
+import { TASK_PRIORITIES, type Label, type Task, type TaskStatus, type TeamMember } from '../types/task'
 import { ActivityList } from './ActivityList'
+import { AssigneePicker } from './AssigneePicker'
+import { CommentList } from './CommentList'
 import { LabelPicker } from './LabelPicker'
 import { useToast } from './toast'
 
@@ -22,6 +24,10 @@ export type DialogState = { mode: 'create'; status: TaskStatus } | { mode: 'edit
 const field =
   'w-full rounded-lg border border-line-strong bg-surface-sunken px-3 py-2.5 text-sm text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20 disabled:opacity-60 aria-invalid:border-red-500 aria-invalid:focus:ring-red-500/20'
 const label = 'mb-1.5 block font-quest text-[11px] font-bold tracking-[0.12em] text-fg-muted uppercase'
+
+function idsChanged(a: readonly string[], b: readonly string[]) {
+  return a.length !== b.length || a.some((id) => !b.includes(id))
+}
 
 function toDraft(task: Task): TaskDraft {
   return {
@@ -38,12 +44,14 @@ export function TaskDialog({
   userId,
   labels,
   usage,
+  members,
   onClose,
 }: {
   state: DialogState
   userId: string
   labels: readonly Label[]
   usage: ReadonlyMap<string, number>
+  members: readonly TeamMember[]
   onClose: () => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -88,6 +96,7 @@ export function TaskDialog({
           userId={userId}
           labels={labels}
           usage={usage}
+          members={members}
           mutations={mutations}
           busy={busy}
           onClose={onClose}
@@ -103,6 +112,7 @@ function TaskForm({
   userId,
   labels,
   usage,
+  members,
   mutations,
   busy,
   onClose,
@@ -112,6 +122,7 @@ function TaskForm({
   userId: string
   labels: readonly Label[]
   usage: ReadonlyMap<string, number>
+  members: readonly TeamMember[]
   mutations: ReturnType<typeof useTaskMutations>
   busy: boolean
   onClose: () => void
@@ -126,17 +137,20 @@ function TaskForm({
   const [draft, setDraft] = useState<TaskDraft>(initial)
   const [initialLabels] = useState<string[]>(() => editing?.label_ids ?? [])
   const [labelIds, setLabelIds] = useState<string[]>(initialLabels)
+  const [initialAssignees] = useState<string[]>(() => editing?.assignee_ids ?? [])
+  const [assigneeIds, setAssigneeIds] = useState<string[]>(initialAssignees)
   const [errors, setErrors] = useState<DraftErrors>({})
   const [saveError, setSaveError] = useState<string | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [confirmingDiscard, setConfirmingDiscard] = useState(false)
 
-  // Labels deleted while the form is open no longer count as a pending change.
+  // Labels or people deleted while the form is open no longer count as a pending change.
   const liveLabelIds = labelIds.filter((id) => labels.some((l) => l.id === id))
-  const labelsChanged =
-    liveLabelIds.length !== initialLabels.filter((id) => labels.some((l) => l.id === id)).length ||
-    liveLabelIds.some((id) => !initialLabels.includes(id))
-  const dirty = labelsChanged || (Object.keys(draft) as (keyof TaskDraft)[]).some((k) => draft[k].trim() !== initial[k].trim())
+  const liveAssigneeIds = assigneeIds.filter((id) => members.some((m) => m.id === id))
+  const dirty =
+    idsChanged(liveLabelIds, initialLabels.filter((id) => labels.some((l) => l.id === id))) ||
+    idsChanged(liveAssigneeIds, initialAssignees.filter((id) => members.some((m) => m.id === id))) ||
+    (Object.keys(draft) as (keyof TaskDraft)[]).some((k) => draft[k].trim() !== initial[k].trim())
 
   // Closing with unsaved edits asks first instead of silently throwing them away.
   const requestClose = () => {
@@ -163,10 +177,10 @@ function TaskForm({
     setSaveError(null)
     try {
       if (editing) {
-        await update.mutateAsync({ id: editing.id, values: result.values, moveToEnd: result.values.status !== editing.status, labelIds: liveLabelIds })
+        await update.mutateAsync({ id: editing.id, values: result.values, moveToEnd: result.values.status !== editing.status, links: { labelIds: liveLabelIds, assigneeIds: liveAssigneeIds } })
         toast({ kind: 'success', title: 'Task updated' })
       } else {
-        await create.mutateAsync({ values: result.values, labelIds: liveLabelIds })
+        await create.mutateAsync({ values: result.values, links: { labelIds: liveLabelIds, assigneeIds: liveAssigneeIds } })
         toast({ kind: 'success', title: 'Task created' })
       }
       onClose()
@@ -314,6 +328,9 @@ function TaskForm({
 
         <LabelPicker userId={userId} labels={labels} usage={usage} selected={liveLabelIds} onChange={setLabelIds} disabled={busy} />
 
+        <AssigneePicker userId={userId} members={members} selected={liveAssigneeIds} onChange={setAssigneeIds} disabled={busy} />
+
+        {editing && <CommentList taskId={editing.id} />}
         {editing && <ActivityList taskId={editing.id} />}
       </div>
 

@@ -2,15 +2,12 @@ import { Check, Plus, Settings2, Trash2 } from 'lucide-react'
 import { useId, useState } from 'react'
 import { describeDataError } from '../features/tasks/errors'
 import { useLabelMutations } from '../features/tasks/queries'
-import { LABEL_COLORS, type Label } from '../types/task'
+import type { Label } from '../types/task'
+import { nextColor } from './colors'
 import { LABEL_BORDER, LABEL_DOT } from './labelColors'
 
 const LABEL_MAX = 30
 
-/** The first colour no label uses yet, so new labels stay distinguishable. */
-function nextColor(labels: readonly Label[]) {
-  return LABEL_COLORS.find((c) => !labels.some((l) => l.color === c)) ?? LABEL_COLORS[labels.length % LABEL_COLORS.length]
-}
 
 /**
  * Choose labels for a task, create new ones inline, and (in edit mode) delete labels

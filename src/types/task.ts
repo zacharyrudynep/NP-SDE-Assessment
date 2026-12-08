@@ -18,6 +18,8 @@ export interface Task {
   updated_at: string
   /** Ids of the labels on this task (from public.task_labels). */
   label_ids: string[]
+  /** Ids of the team members assigned to this task (from public.task_assignees). */
+  assignee_ids: string[]
 }
 
 export const LABEL_COLORS = ['gold', 'ember', 'rose', 'violet', 'sky', 'emerald', 'stone'] as const
@@ -40,6 +42,8 @@ export type ActivityEvent =
   | 'description_changed'
   | 'label_added'
   | 'label_removed'
+  | 'assignee_added'
+  | 'assignee_removed'
 
 /** Mirrors public.task_activity (written by database triggers only). */
 export interface TaskActivity {
@@ -48,5 +52,21 @@ export interface TaskActivity {
   event: ActivityEvent
   from_value: string | null
   to_value: string | null
+  created_at: string
+}
+
+/** Mirrors public.team_members in supabase/migrations/0003_team_comments.sql. */
+export interface TeamMember {
+  id: string
+  name: string
+  color: LabelColor
+  created_at: string
+}
+
+/** Mirrors public.task_comments. */
+export interface TaskComment {
+  id: string
+  task_id: string
+  body: string
   created_at: string
 }

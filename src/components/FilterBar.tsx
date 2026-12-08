@@ -2,7 +2,8 @@ import { ArrowDown, ArrowUp, Equal, Search, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { PRIORITY_LABEL } from '../features/tasks/columns'
 import { DUE_FILTERS, DUE_FILTER_LABEL, isFiltering, type TaskFilters } from '../features/tasks/filters'
-import { TASK_PRIORITIES, type Label, type TaskPriority } from '../types/task'
+import { TASK_PRIORITIES, type Label, type TaskPriority, type TeamMember } from '../types/task'
+import { Avatar } from './Avatar'
 import { LABEL_DOT } from './labelColors'
 
 const PRIORITY_ICON: Record<TaskPriority, typeof ArrowUp> = { high: ArrowUp, normal: Equal, low: ArrowDown }
@@ -25,6 +26,7 @@ function Chip({ pressed, onClick, children }: { pressed: boolean; onClick: () =>
 /** Search plus priority and due-date filters, styled after the Main Quest filter bar. */
 export function FilterBar({
   labels,
+  members,
   filters,
   onChange,
   onReset,
@@ -32,6 +34,7 @@ export function FilterBar({
   total,
 }: {
   labels: readonly Label[]
+  members: readonly TeamMember[]
   filters: TaskFilters
   onChange: (patch: Partial<TaskFilters>) => void
   onReset: () => void
@@ -131,6 +134,7 @@ export function FilterBar({
         </div>
         {labels.length > 0 && (
           <>
+            <div className="flex shrink-0 items-center gap-2">
             <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-line" />
             <span className="shrink-0 font-quest text-[10px] tracking-[0.2em] text-fg-subtle uppercase">Labels</span>
             <div role="group" aria-label="Filter by label" className="flex gap-1.5">
@@ -146,6 +150,31 @@ export function FilterBar({
                   <span className="font-sans text-xs font-medium normal-case">{l.name}</span>
                 </Chip>
               ))}
+            </div>
+            </div>
+          </>
+        )}
+        {members.length > 0 && (
+          <>
+            <div className="flex shrink-0 items-center gap-2">
+            <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-line" />
+            <span className="shrink-0 font-quest text-[10px] tracking-[0.2em] text-fg-subtle uppercase">Assignee</span>
+            <div role="group" aria-label="Filter by assignee" className="flex gap-1.5">
+              {members.map((m) => (
+                <Chip
+                  key={m.id}
+                  pressed={filters.assignees.includes(m.id)}
+                  onClick={() =>
+                    onChange({
+                      assignees: filters.assignees.includes(m.id) ? filters.assignees.filter((x) => x !== m.id) : [...filters.assignees, m.id],
+                    })
+                  }
+                >
+                  <Avatar member={m} className="-ml-2 size-5! text-[9px]!" />
+                  <span className="font-sans text-xs font-medium normal-case">{m.name}</span>
+                </Chip>
+              ))}
+            </div>
             </div>
           </>
         )}

@@ -127,3 +127,18 @@ describe('planMove', () => {
     }
   })
 })
+
+describe('diffIds', () => {
+  it('works out which links to add and remove', async () => {
+    const { diffIds } = await import('./api')
+    expect(diffIds(['a', 'b'], ['b', 'c'])).toEqual({ add: ['c'], remove: ['a'] })
+    expect(diffIds(['a'], undefined)).toEqual({ add: [], remove: [] })
+    expect(diffIds([], [])).toEqual({ add: [], remove: [] })
+  })
+})
+
+describe('describeDataError for the team migration', () => {
+  it('points at 0003 when its tables are missing', () => {
+    expect(describeDataError({ code: 'PGRST200', message: "Could not find a relationship between 'tasks' and 'task_assignees'" })).toMatch(/0003_team_comments/)
+  })
+})

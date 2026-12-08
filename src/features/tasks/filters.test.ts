@@ -5,7 +5,7 @@ import { filtersFromSearch, filtersToSearch, isFiltering, matchesFilters, NO_FIL
 const today = '2026-12-08'
 const task = (over: Partial<Task>): Task => ({
   id: 'x', title: 'Task', description: null, status: 'todo', priority: 'normal', due_date: null,
-  position: 1, user_id: 'u', created_at: '', updated_at: '', label_ids: [], ...over,
+  position: 1, user_id: 'u', created_at: '', updated_at: '', label_ids: [], assignee_ids: [], ...over,
 })
 
 describe('matchesFilters', () => {
@@ -40,6 +40,19 @@ describe('matchesFilters', () => {
 })
 
 describe('label filter', () => {
+  it('matches tasks with any of the chosen assignees', () => {
+    const f = { ...NO_FILTERS, assignees: ['m1', 'm2'] }
+    expect(matchesFilters(task({ assignee_ids: ['m2'] }), f, today)).toBe(true)
+    expect(matchesFilters(task({ assignee_ids: ['m3'] }), f, today)).toBe(false)
+    expect(matchesFilters(task({ assignee_ids: [] }), f, today)).toBe(false)
+  })
+
+  it('round-trips assignees through the URL and drops malformed ids', () => {
+    const id = '0b5f6f7e-1a2b-4c3d-8e9f-0123456789ab'
+    expect(filtersFromSearch(filtersToSearch({ ...NO_FILTERS, assignees: [id] })).assignees).toEqual([id])
+    expect(filtersFromSearch('?assignees=bad,' + id).assignees).toEqual([id])
+  })
+
   it('matches tasks with any of the chosen labels', () => {
     const f = { ...NO_FILTERS, labels: ['l1', 'l2'] }
     expect(matchesFilters(task({ label_ids: ['l2', 'l9'] }), f, today)).toBe(true)
@@ -51,15 +64,15 @@ describe('label filter', () => {
 
 describe('URL round trip', () => {
   it('serializes and parses, keeping other params', () => {
-    const f = { query: 'api docs', priorities: ['low' as const, 'high' as const], due: 'week' as const, labels: [] }
+    const f = { query: 'api docs', priorities: ['low' as const, 'high' as const], due: 'week' as const, labels: [], assignees: [] }
     const search = filtersToSearch(f, '?tab=1')
     expect(search).toBe('?tab=1&q=api+docs&priority=low%2Chigh&due=week')
-    expect(filtersFromSearch(search)).toEqual({ query: 'api docs', priorities: ['low', 'high'], due: 'week', labels: [] })
+    expect(filtersFromSearch(search)).toEqual({ query: 'api docs', priorities: ['low', 'high'], due: 'week', labels: [], assignees: [] })
     const id = '11111111-2222-4333-8444-555555555555'
     expect(filtersFromSearch(filtersToSearch({ ...NO_FILTERS, labels: [id] })).labels).toEqual([id])
     expect(filtersToSearch(NO_FILTERS)).toBe('')
   })
   it('ignores junk values', () => {
-    expect(filtersFromSearch('?priority=urgent,high,high&due=someday&labels=nope')).toEqual({ query: '', priorities: ['high'], due: null, labels: [] })
+    expect(filtersFromSearch('?priority=urgent,high,high&due=someday&labels=nope')).toEqual({ query: '', priorities: ['high'], due: null, labels: [], assignees: [] })
   })
 })

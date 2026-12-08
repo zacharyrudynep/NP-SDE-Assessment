@@ -3,8 +3,15 @@ import { CSS } from '@dnd-kit/utilities'
 import { ArrowDown, ArrowUp, CalendarDays, Equal } from 'lucide-react'
 import { PRIORITY_LABEL } from '../features/tasks/columns'
 import { dueState, formatDueDate, type DueState } from '../features/tasks/dates'
-import type { Label, Task, TaskPriority } from '../types/task'
+import type { Label, Task, TaskPriority, TeamMember } from '../types/task'
+import { AvatarStack } from './Avatar'
 import { LabelPill } from './LabelPill'
+
+/** Lookups the cards need to show names and colors for ids. */
+export interface CardLookups {
+  labels: ReadonlyMap<string, Label>
+  members: ReadonlyMap<string, TeamMember>
+}
 
 const PRIORITY_STYLE: Record<TaskPriority, { icon: typeof ArrowUp; className: string }> = {
   high: { icon: ArrowUp, className: 'border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-300' },
@@ -33,8 +40,9 @@ export function PriorityBadge({ priority }: { priority: TaskPriority }) {
 }
 
 /** The visible content of a card, shared by the board and the drag overlay. */
-function CardContent({ task, labels }: { task: Task; labels: ReadonlyMap<string, Label> }) {
-  const taskLabels = task.label_ids.map((id) => labels.get(id)).filter((l): l is Label => !!l)
+function CardContent({ task, lookups }: { task: Task; lookups: CardLookups }) {
+  const taskLabels = task.label_ids.map((id) => lookups.labels.get(id)).filter((l): l is Label => !!l)
+  const assignees = task.assignee_ids.map((id) => lookups.members.get(id)).filter((m): m is TeamMember => !!m)
   const done = task.status === 'done'
   const due = task.due_date ? (done ? 'later' : dueState(task.due_date)) : null
   return (
@@ -64,6 +72,11 @@ function CardContent({ task, labels }: { task: Task; labels: ReadonlyMap<string,
             {due === 'overdue' && <span className="sr-only">, overdue</span>}
           </span>
         )}
+        {assignees.length > 0 && (
+          <span className="ml-auto">
+            <AvatarStack members={assignees} label="Assigned to" />
+          </span>
+        )}
       </div>
     </>
   )
@@ -73,7 +86,7 @@ function CardContent({ task, labels }: { task: Task; labels: ReadonlyMap<string,
  * A card on the board. Click or Enter opens it; drag it with the mouse, a long
  * press on touch, or Space then the arrow keys.
  */
-export function TaskCard({ task, labels, onOpen }: { task: Task; labels: ReadonlyMap<string, Label>; onOpen: (task: Task) => void }) {
+export function TaskCard({ task, lookups, onOpen }: { task: Task; lookups: CardLookups; onOpen: (task: Task) => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
     data: { type: 'task', status: task.status },
@@ -92,7 +105,7 @@ export function TaskCard({ task, labels, onOpen }: { task: Task; labels: Readonl
           isDragging ? 'opacity-0' : ''
         }`}
       >
-        <CardContent task={task} labels={labels} />
+        <CardContent task={task} lookups={lookups} />
       </button>
       {isDragging && (
         // Placeholder showing where the card will land.
@@ -103,10 +116,10 @@ export function TaskCard({ task, labels, onOpen }: { task: Task; labels: Readonl
 }
 
 /** The card that follows the pointer while dragging. */
-export function TaskCardOverlay({ task, labels }: { task: Task; labels: ReadonlyMap<string, Label> }) {
+export function TaskCardOverlay({ task, lookups }: { task: Task; lookups: CardLookups }) {
   return (
     <div className={`${CARD} rotate-[1.5deg] cursor-grabbing border-accent-line shadow-overlay`}>
-      <CardContent task={task} labels={labels} />
+      <CardContent task={task} lookups={lookups} />
     </div>
   )
 }

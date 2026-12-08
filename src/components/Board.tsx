@@ -24,11 +24,12 @@ import { dueState, todayIso } from '../features/tasks/dates'
 import { describeDataError } from '../features/tasks/errors'
 import { planMove, tasksInColumn } from '../features/tasks/position'
 import { isFiltering, matchesFilters, NO_FILTERS } from '../features/tasks/filters'
-import { useLabels, useMoveTask, useTasks } from '../features/tasks/queries'
+import { useLabels, useMembers, useMoveTask, useTasks } from '../features/tasks/queries'
 import { useFilters } from '../features/tasks/useFilters'
-import { TASK_STATUSES, type Label, type Task, type TaskStatus } from '../types/task'
+import { TASK_STATUSES, type Task, type TaskStatus } from '../types/task'
 import { FilterBar } from './FilterBar'
-import { TaskCard, TaskCardOverlay } from './TaskCard'
+import { TaskCard, TaskCardOverlay, type CardLookups } from './TaskCard'
+import { TeamButton, TeamPanel } from './TeamPanel'
 import { TaskDialog, type DialogState } from './TaskDialog'
 import { useToast } from './toast'
 
@@ -91,15 +92,20 @@ export function Board({ userId }: { userId: string }) {
   const { filters: rawFilters, update: updateFilters, set: setFilters } = useFilters()
   const { data: labels } = useLabels(userId)
   const labelsById = useMemo(() => new Map((labels ?? []).map((l) => [l.id, l])), [labels])
-  const labelUsage = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const t of tasks ?? []) for (const id of t.label_ids) counts.set(id, (counts.get(id) ?? 0) + 1)
-    return counts
-  }, [tasks])
-  // Ignore label ids in the URL that no longer exist (e.g. a deleted label).
+  const labelUsage = useMemo(() => countIds(tasks, (t) => t.label_ids), [tasks])
+  const { data: members } = useMembers(userId)
+  const membersById = useMemo(() => new Map((members ?? []).map((m) => [m.id, m])), [members])
+  const memberUsage = useMemo(() => countIds(tasks, (t) => t.assignee_ids), [tasks])
+  const lookups: CardLookups = useMemo(() => ({ labels: labelsById, members: membersById }), [labelsById, membersById])
+  const [teamOpen, setTeamOpen] = useState(false)
+  // Ignore label or member ids in the URL that no longer exist (e.g. deleted ones).
   const filters = useMemo(
-    () => (labels ? { ...rawFilters, labels: rawFilters.labels.filter((id) => labelsById.has(id)) } : rawFilters),
-    [rawFilters, labels, labelsById],
+    () => ({
+      ...rawFilters,
+      labels: labels ? rawFilters.labels.filter((id) => labelsById.has(id)) : rawFilters.labels,
+      assignees: members ? rawFilters.assignees.filter((id) => membersById.has(id)) : rawFilters.assignees,
+    }),
+    [rawFilters, labels, labelsById, members, membersById],
   )
   const filtering = isFiltering(filters)
   const visibleTasks = useMemo(() => {
@@ -250,6 +256,8 @@ export function Board({ userId }: { userId: string }) {
           <div className="hidden min-w-0 flex-1 lg:block">
             <BoardStats tasks={tasks} compact />
           </div>
+          <div className="flex shrink-0 items-center gap-2">
+          <TeamButton members={members ?? []} onClick={() => setTeamOpen(true)} />
           <button
             type="button"
             onClick={() => openCreate()}
@@ -261,6 +269,7 @@ export function Board({ userId }: { userId: string }) {
             New task
             <kbd className="ml-1 hidden rounded border border-black/20 px-1 font-sans text-[11px] leading-4 font-medium sm:inline">N</kbd>
           </button>
+          </div>
         </div>
         <div className="lg:hidden">
           <BoardStats tasks={tasks} />
@@ -268,6 +277,7 @@ export function Board({ userId }: { userId: string }) {
         {tasks && tasks.length > 0 && (
           <FilterBar
             labels={labels ?? []}
+            members={members ?? []}
             filters={filters}
             onChange={updateFilters}
             onReset={() => setFilters(NO_FILTERS)}
@@ -334,7 +344,7 @@ export function Board({ userId }: { userId: string }) {
                 tasks={items ? (items[column.status].map((id) => byId.get(id)).filter(Boolean) as Task[]) : null}
                 boardEmpty={tasks?.length === 0}
                 filtering={filtering}
-                labels={labelsById}
+                lookups={lookups}
                 isDropTarget={overColumn === column.status}
                 isDragging={activeId !== null}
                 onAdd={() => openCreate(column.status)}
@@ -343,12 +353,13 @@ export function Board({ userId }: { userId: string }) {
             ))}
           </div>
           <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' }}>
-            {activeTask ? <TaskCardOverlay task={activeTask} labels={labelsById} /> : null}
+            {activeTask ? <TaskCardOverlay task={activeTask} lookups={lookups} /> : null}
           </DragOverlay>
         </DndContext>
       )}
 
-      <TaskDialog state={dialog} userId={userId} labels={labels ?? []} usage={labelUsage} onClose={() => setDialog(null)} />
+      <TaskDialog state={dialog} userId={userId} labels={labels ?? []} usage={labelUsage} members={members ?? []} onClose={() => setDialog(null)} />
+      <TeamPanel open={teamOpen} userId={userId} members={members ?? []} usage={memberUsage} onClose={() => setTeamOpen(false)} />
     </div>
   )
 }
@@ -425,7 +436,7 @@ function Column({
   tasks,
   boardEmpty,
   filtering,
-  labels,
+  lookups,
   isDropTarget,
   isDragging,
   onAdd,
@@ -435,7 +446,7 @@ function Column({
   tasks: Task[] | null
   boardEmpty: boolean
   filtering: boolean
-  labels: ReadonlyMap<string, Label>
+  lookups: CardLookups
   isDropTarget: boolean
   isDragging: boolean
   onAdd: () => void
@@ -479,7 +490,7 @@ function Column({
           {/* Scrolls on its own so long columns don't stretch the page; min-h keeps empty columns droppable. */}
           <ul className="-mx-1 flex min-h-24 flex-1 flex-col gap-2 overflow-y-auto px-1 pt-px pb-1">
             {tasks.map((task) => (
-              <TaskCard key={task.id} task={task} labels={labels} onOpen={onOpen} />
+              <TaskCard key={task.id} task={task} lookups={lookups} onOpen={onOpen} />
             ))}
             {tasks.length === 0 &&
               (isDragging ? (
@@ -572,4 +583,11 @@ function ColumnSkeleton() {
       ))}
     </div>
   )
+}
+
+/** How many tasks use each id (for "used by N tasks" warnings before deleting). */
+function countIds(tasks: readonly Task[] | undefined, pick: (t: Task) => readonly string[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const t of tasks ?? []) for (const id of pick(t)) counts.set(id, (counts.get(id) ?? 0) + 1)
+  return counts
 }

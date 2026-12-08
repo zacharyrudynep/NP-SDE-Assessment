@@ -9,9 +9,10 @@ export interface TaskFilters {
   priorities: TaskPriority[] // empty = any priority
   due: DueFilter | null // null = any due date
   labels: string[] // label ids; empty = any. A task matches if it has ANY of them.
+  assignees: string[] // team member ids; empty = anyone. A task matches if ANY of them is assigned.
 }
 
-export const NO_FILTERS: TaskFilters = { query: '', priorities: [], due: null, labels: [] }
+export const NO_FILTERS: TaskFilters = { query: '', priorities: [], due: null, labels: [], assignees: [] }
 
 export const DUE_FILTER_LABEL: Record<DueFilter, string> = {
   overdue: 'Overdue',
@@ -20,7 +21,7 @@ export const DUE_FILTER_LABEL: Record<DueFilter, string> = {
 }
 
 export function isFiltering(f: TaskFilters): boolean {
-  return f.query.trim() !== '' || f.priorities.length > 0 || f.due !== null || f.labels.length > 0
+  return f.query.trim() !== '' || f.priorities.length > 0 || f.due !== null || f.labels.length > 0 || f.assignees.length > 0
 }
 
 function dayDiff(a: string, b: string): number {
@@ -40,6 +41,7 @@ export function matchesFilters(task: Task, f: TaskFilters, today: string): boole
   }
   if (f.priorities.length > 0 && !f.priorities.includes(task.priority)) return false
   if (f.labels.length > 0 && !f.labels.some((l) => task.label_ids.includes(l))) return false
+  if (f.assignees.length > 0 && !f.assignees.some((m) => task.assignee_ids.includes(m))) return false
   if (f.due) {
     if (f.due === 'none') return task.due_date === null
     if (!task.due_date || task.status === 'done') return false
@@ -67,8 +69,13 @@ export function filtersFromSearch(search: string): TaskFilters {
     query: (params.get('q') ?? '').slice(0, 200),
     priorities: [...new Set(priorities)],
     due: (DUE_FILTERS as readonly string[]).includes(due ?? '') ? (due as DueFilter) : null,
-    labels: [...new Set((params.get('labels') ?? '').split(',').filter((id) => /^[0-9a-f-]{36}$/i.test(id)))],
+    labels: uuidList(params.get('labels')),
+    assignees: uuidList(params.get('assignees')),
   }
+}
+
+function uuidList(value: string | null): string[] {
+  return [...new Set((value ?? '').split(',').filter((id) => /^[0-9a-f-]{36}$/i.test(id)))]
 }
 
 export function filtersToSearch(f: TaskFilters, existing = ''): string {
@@ -77,10 +84,12 @@ export function filtersToSearch(f: TaskFilters, existing = ''): string {
   params.delete('priority')
   params.delete('due')
   params.delete('labels')
+  params.delete('assignees')
   if (f.query.trim()) params.set('q', f.query)
   if (f.priorities.length) params.set('priority', TASK_PRIORITIES.filter((p) => f.priorities.includes(p)).join(','))
   if (f.due) params.set('due', f.due)
   if (f.labels.length) params.set('labels', f.labels.join(','))
+  if (f.assignees.length) params.set('assignees', f.assignees.join(','))
   const out = params.toString()
   return out ? `?${out}` : ''
 }

@@ -4,15 +4,14 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="description" content="Taskboard: a calm, fast Kanban board for your tasks." />
-    <meta name="theme-color" content="#f7f7f8" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme: dark)" />
-    <title>Taskboard</title>
+    <meta name="description" content="Side Quest: a Kanban board for the tasks between your main quests." />
+    <meta name="theme-color" content="#0c0a09" />
+    <title>Side Quest</title>
     <script>
       // Apply the saved theme before first paint (no light flash in dark mode).
       try {
-        var t = localStorage.getItem('taskboard-theme')
-        var dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        var t = localStorage.getItem('sidequest-theme')
+        var dark = t !== 'light' && (t !== 'system' || matchMedia('(prefers-color-scheme: dark)').matches)
         document.documentElement.classList.toggle('dark', dark)
       } catch (e) {}
     </script>

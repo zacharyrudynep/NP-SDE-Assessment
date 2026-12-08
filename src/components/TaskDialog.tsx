@@ -17,8 +17,8 @@ import { useToast } from './toast'
 export type DialogState = { mode: 'create'; status: TaskStatus } | { mode: 'edit'; task: Task } | null
 
 const field =
-  'w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-fg shadow-card placeholder:text-fg-subtle focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20 disabled:opacity-60 aria-invalid:border-red-500 aria-invalid:focus:ring-red-500/20'
-const label = 'mb-1.5 block text-sm font-medium text-fg'
+  'w-full rounded-lg border border-line-strong bg-surface-sunken px-3 py-2.5 text-sm text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20 disabled:opacity-60 aria-invalid:border-red-500 aria-invalid:focus:ring-red-500/20'
+const label = 'mb-1.5 block font-quest text-[11px] font-bold tracking-[0.12em] text-fg-muted uppercase'
 
 function toDraft(task: Task): TaskDraft {
   return {
@@ -140,8 +140,8 @@ function TaskForm({
 
   return (
     <form onSubmit={submit} noValidate>
-      <header className="flex items-center justify-between border-b border-line px-5 py-4">
-        <h2 id="task-dialog-title" className="text-base font-semibold">
+      <header className="relative flex items-center justify-between border-b border-line px-5 py-4 after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:bg-linear-to-r after:from-(--grad-from) after:to-(--grad-to)">
+        <h2 id="task-dialog-title" className="font-quest text-lg font-bold">
           {editing ? 'Edit task' : 'New task'}
         </h2>
         <button
@@ -187,7 +187,7 @@ function TaskForm({
 
         <div>
           <label htmlFor={`${ids}-d`} className={label}>
-            Description <span className="font-normal text-fg-subtle">(optional)</span>
+            Description <span className="font-sans font-normal tracking-normal normal-case text-fg-subtle">(optional)</span>
           </label>
           <textarea
             id={`${ids}-d`}
@@ -272,7 +272,7 @@ function TaskForm({
           <button
             type="submit"
             disabled={busy}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-accent-fg shadow-card hover:bg-accent-hover disabled:opacity-60"
+            className="btn-primary px-4 py-2 text-sm"
           >
             {(create.isPending || update.isPending) && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
             {editing ? 'Save changes' : 'Create task'}

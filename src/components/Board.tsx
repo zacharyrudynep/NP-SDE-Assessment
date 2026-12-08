@@ -20,6 +20,7 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSo
 import { CircleAlert, Plus, RotateCw } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { COLUMNS, STATUS_LABEL, type ColumnDef } from '../features/tasks/columns'
+import { dueState, todayIso } from '../features/tasks/dates'
 import { describeDataError } from '../features/tasks/errors'
 import { planMove, tasksInColumn } from '../features/tasks/position'
 import { useMoveTask, useTasks } from '../features/tasks/queries'
@@ -216,24 +217,25 @@ export function Board({ userId }: { userId: string }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center justify-between gap-4 px-4 pt-5 pb-3 sm:px-6 sm:pt-7 sm:pb-5">
-        <div className="min-w-0">
-          <h1 className="text-lg font-semibold tracking-tight sm:text-xl">My board</h1>
-          <p className="mt-0.5 text-sm text-fg-muted">
-            {tasks ? summarize(tasks) : 'Loading tasks…'}
-          </p>
+      <div className="px-4 pt-5 pb-3 sm:px-6 sm:pt-7 sm:pb-5">
+        <div className="flex items-end justify-between gap-4">
+          <div className="min-w-0">
+            <p className="font-quest text-[10px] tracking-[0.35em] text-accent uppercase">Quest log</p>
+            <h1 className="mt-1 font-quest text-xl font-bold sm:text-2xl">My board</h1>
+          </div>
+          <button
+            type="button"
+            onClick={() => openCreate()}
+            disabled={!tasks}
+            aria-keyshortcuts="n"
+            className="btn-primary shrink-0 px-3.5 py-2 text-sm"
+          >
+            <Plus className="size-4" aria-hidden />
+            New task
+            <kbd className="ml-1 hidden rounded border border-black/20 px-1 font-sans text-[11px] leading-4 font-medium sm:inline">N</kbd>
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => openCreate()}
-          disabled={!tasks}
-          aria-keyshortcuts="n"
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-accent-fg shadow-card transition-colors hover:bg-accent-hover disabled:opacity-50"
-        >
-          <Plus className="size-4" aria-hidden />
-          New task
-          <kbd className="ml-1 hidden rounded border border-white/25 px-1 font-sans text-[11px] leading-4 text-accent-fg/80 sm:inline">N</kbd>
-        </button>
+        <BoardStats tasks={tasks} />
       </div>
 
       <p id="dnd-instructions" className="sr-only">
@@ -247,7 +249,7 @@ export function Board({ userId }: { userId: string }) {
             <span className="mx-auto grid size-10 place-items-center rounded-full bg-red-50 dark:bg-red-500/10">
               <CircleAlert className="size-5 text-red-600 dark:text-red-400" aria-hidden />
             </span>
-            <h2 className="mt-3 text-base font-semibold">Couldn't load your tasks</h2>
+            <h2 className="mt-3 font-quest text-base font-bold">Couldn't load your tasks</h2>
             <p className="mt-1 text-sm leading-relaxed text-fg-muted">{describeDataError(error)}</p>
             <button
               type="button"
@@ -302,10 +304,44 @@ export function Board({ userId }: { userId: string }) {
   )
 }
 
-function summarize(tasks: readonly Task[]) {
-  if (tasks.length === 0) return 'No tasks yet'
-  const done = tasks.filter((t) => t.status === 'done').length
-  return `${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'} · ${done} done`
+/** Stat tiles in the Main Quest style: big gold numbers over small-caps labels. */
+function BoardStats({ tasks }: { tasks: Task[] | undefined }) {
+  const today = todayIso()
+  const stats = tasks
+    ? {
+        total: tasks.length,
+        active: tasks.filter((t) => t.status === 'in_progress' || t.status === 'in_review').length,
+        done: tasks.filter((t) => t.status === 'done').length,
+        overdue: tasks.filter((t) => t.status !== 'done' && t.due_date && dueState(t.due_date, today) === 'overdue').length,
+      }
+    : null
+  const tiles = [
+    { label: 'Total quests', short: 'Total', value: stats?.total },
+    { label: 'In play', short: 'In play', value: stats?.active },
+    { label: 'Completed', short: 'Done', value: stats?.done },
+    { label: 'Overdue', short: 'Overdue', value: stats?.overdue, alert: !!stats?.overdue },
+  ]
+  return (
+    <dl className="mt-4 grid grid-cols-4 gap-2 sm:mt-5 sm:gap-3">
+      {tiles.map((t) => (
+        <div
+          key={t.label}
+          className={`rounded-xl border px-2 py-2.5 text-center sm:py-3.5 ${
+            t.alert ? 'border-red-500/30 bg-red-500/[0.07]' : 'border-line bg-surface/60'
+          }`}
+        >
+          <dt className="sr-only">{t.label}</dt>
+          <dd className={`font-quest text-xl leading-none font-bold tabular-nums sm:text-[28px] ${t.alert ? 'text-red-500 dark:text-red-400' : 'text-gold'}`}>
+            {t.value ?? '–'}
+          </dd>
+          <dd aria-hidden className="mt-1.5 font-quest text-[9px] tracking-[0.1em] text-fg-subtle uppercase sm:text-[11px] sm:tracking-[0.18em]">
+            <span className="sm:hidden">{t.short}</span>
+            <span className="hidden sm:inline">{t.label}</span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
 }
 
 /** Mobile only: one column fills the screen; these tabs (or a swipe) switch columns. */
@@ -321,8 +357,8 @@ function ColumnTabs({ items, active, onSelect }: { items: ColumnItems | null; ac
               type="button"
               aria-current={selected ? 'true' : undefined}
               onClick={() => onSelect(c.status)}
-              className={`flex flex-1 shrink-0 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
-                selected ? 'bg-surface text-fg shadow-card ring-1 ring-line' : 'text-fg-muted hover:text-fg'
+              className={`flex flex-1 shrink-0 items-center justify-center gap-1 rounded-lg px-2 py-1.5 font-quest text-[11px] font-bold whitespace-nowrap transition-colors ${
+                selected ? 'bg-accent-soft text-accent ring-1 ring-accent-line' : 'text-fg-muted hover:text-fg'
               }`}
             >
               {c.title}
@@ -362,13 +398,13 @@ function Column({
       data-column={column.status}
       data-drop-target={isDropTarget || undefined}
       className={`flex min-h-0 w-[calc(100vw-2rem)] shrink-0 snap-start flex-col rounded-xl border p-1.5 transition-[background-color,border-color] duration-150 md:w-72 lg:w-auto ${
-        isDropTarget ? 'border-accent-line bg-accent-soft' : 'border-transparent bg-surface-sunken'
+        isDropTarget ? 'border-accent-line bg-accent-soft' : 'border-line bg-surface-sunken/70'
       }`}
     >
       <header className="flex items-center gap-2 px-2 pt-1.5 pb-2.5">
         <span className={`size-2 rounded-full ${column.dot}`} aria-hidden />
-        <h2 id={headingId} className="text-[13px] font-semibold tracking-tight">{column.title}</h2>
-        <span className="min-w-5 rounded-md bg-surface px-1.5 py-px text-center text-xs font-medium tabular-nums text-fg-muted shadow-card">
+        <h2 id={headingId} className="font-quest text-[13px] font-bold">{column.title}</h2>
+        <span className="min-w-5 rounded-full border border-accent-line bg-accent-soft px-1.5 py-px text-center text-[11px] font-semibold tabular-nums text-accent">
           {tasks ? tasks.length : '–'}
           <span className="sr-only"> tasks</span>
         </span>
@@ -420,14 +456,18 @@ function EmptyColumn({ column, boardEmpty, onAdd }: { column: ColumnDef; boardEm
     return (
       <div className="rounded-lg border border-line bg-surface px-5 py-8 text-center shadow-card">
         <EmptyIllustration />
-        <p className="mt-4 text-sm font-semibold">Your board is empty</p>
+        <p className="mt-4 font-quest text-base font-bold">Your quest log is empty</p>
         <p className="mx-auto mt-1 max-w-56 text-sm leading-relaxed text-fg-muted">
           Add your first task, then drag it across the board as work moves along.
+        </p>
+        <p aria-hidden className="mt-4 flex items-center justify-center gap-2 text-[10px] text-accent">
+          <span className="h-px w-10 bg-linear-to-r from-transparent to-accent-line" />✦ ✦ ✦
+          <span className="h-px w-10 bg-linear-to-l from-transparent to-accent-line" />
         </p>
         <button
           type="button"
           onClick={onAdd}
-          className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-accent-fg shadow-card transition-colors hover:bg-accent-hover"
+          className="btn-primary mt-4 px-4 py-2 text-sm"
         >
           <Plus className="size-4" aria-hidden />
           Create a task
@@ -442,7 +482,7 @@ function EmptyColumn({ column, boardEmpty, onAdd }: { column: ColumnDef; boardEm
       className="group w-full rounded-lg border border-dashed border-line-strong px-4 py-6 text-center text-sm text-fg-subtle transition-colors hover:border-accent-line hover:bg-surface hover:text-fg-muted"
     >
       {column.emptyHint}
-      <span className="mt-1 flex items-center justify-center gap-1 font-medium text-accent">
+      <span className="mt-1 flex items-center justify-center gap-1 font-quest text-xs font-bold text-accent">
         <Plus className="size-3.5" aria-hidden />
         Add a task
       </span>

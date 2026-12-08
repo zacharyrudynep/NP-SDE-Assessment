@@ -3,7 +3,7 @@ import { readPreference, resolveTheme, THEME_KEY, type ThemePreference } from '.
 
 const media = () => window.matchMedia('(prefers-color-scheme: dark)')
 
-/** Light / dark / system theme, saved per browser. index.html applies it before first paint. */
+/** Dark (default) / light / system theme, saved per browser. index.html applies it before first paint. */
 export function useTheme() {
   const [preference, setPreferenceState] = useState<ThemePreference>(() => readPreference(window.localStorage))
 
@@ -19,8 +19,7 @@ export function useTheme() {
   const setPreference = useCallback((next: ThemePreference) => {
     setPreferenceState(next)
     try {
-      if (next === 'system') window.localStorage.removeItem(THEME_KEY)
-      else window.localStorage.setItem(THEME_KEY, next)
+      window.localStorage.setItem(THEME_KEY, next)
     } catch {
       /* storage blocked: the choice still applies for this visit */
     }

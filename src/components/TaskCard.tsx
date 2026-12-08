@@ -6,24 +6,24 @@ import { dueState, formatDueDate, type DueState } from '../features/tasks/dates'
 import type { Task, TaskPriority } from '../types/task'
 
 const PRIORITY_STYLE: Record<TaskPriority, { icon: typeof ArrowUp; className: string }> = {
-  high: { icon: ArrowUp, className: 'bg-red-50 text-red-700 ring-red-600/15 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-400/20' },
-  normal: { icon: Equal, className: 'bg-surface-sunken text-fg-muted ring-line' },
-  low: { icon: ArrowDown, className: 'bg-sky-50 text-sky-700 ring-sky-600/15 dark:bg-sky-500/10 dark:text-sky-300 dark:ring-sky-400/20' },
+  high: { icon: ArrowUp, className: 'border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-300' },
+  normal: { icon: Equal, className: 'border-line-strong bg-transparent text-fg-muted' },
+  low: { icon: ArrowDown, className: 'border-violet-500/35 bg-violet-500/10 text-violet-700 dark:text-violet-300' },
 }
 
 const DUE_STYLE: Record<DueState, string> = {
-  overdue: 'text-red-700 dark:text-red-300 font-medium',
-  today: 'text-amber-700 dark:text-amber-300 font-medium',
+  overdue: 'text-red-700 dark:text-red-300 font-medium border-red-500/40! bg-red-500/10',
+  today: 'text-amber-700 dark:text-amber-300 font-medium border-amber-500/40! bg-amber-500/10',
   soon: 'text-amber-700 dark:text-amber-300',
   later: 'text-fg-subtle',
 }
 
-const CARD = 'w-full rounded-lg border border-line bg-surface p-3 text-left shadow-card'
+const CARD = 'w-full rounded-xl border border-line bg-surface p-3.5 text-left shadow-card'
 
 export function PriorityBadge({ priority }: { priority: TaskPriority }) {
   const { icon: Icon, className } = PRIORITY_STYLE[priority]
   return (
-    <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium ring-1 ring-inset ${className}`}>
+    <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-quest text-[10px] leading-4 font-bold ${className}`}>
       <Icon className="size-3" aria-hidden />
       {PRIORITY_LABEL[priority]}
       <span className="sr-only"> priority</span>
@@ -37,7 +37,7 @@ function CardContent({ task }: { task: Task }) {
   const due = task.due_date ? (done ? 'later' : dueState(task.due_date)) : null
   return (
     <>
-      <p className={`text-sm font-medium leading-snug break-words ${done ? 'text-fg-subtle line-through decoration-line-strong' : ''}`}>
+      <p className={`text-[15px] font-semibold leading-snug break-words ${done ? 'text-fg-subtle line-through decoration-line-strong' : ''}`}>
         {task.title}
       </p>
       {task.description && (
@@ -46,7 +46,7 @@ function CardContent({ task }: { task: Task }) {
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <PriorityBadge priority={task.priority} />
         {task.due_date && due && (
-          <span className={`inline-flex items-center gap-1 text-xs ${DUE_STYLE[due]}`}>
+          <span className={`inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-xs ${DUE_STYLE[due]}`}>
             <CalendarDays className="size-3.5" aria-hidden />
             <span className="sr-only">Due </span>
             {formatDueDate(task.due_date)}
@@ -78,7 +78,7 @@ export function TaskCard({ task, onOpen }: { task: Task; onOpen: (task: Task) =>
         aria-roledescription="draggable task"
         aria-describedby="dnd-instructions"
         onClick={() => onOpen(task)}
-        className={`${CARD} cursor-grab touch-manipulation transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:border-line-strong hover:shadow-raised active:cursor-grabbing ${
+        className={`${CARD} cursor-grab touch-manipulation transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:border-accent-line hover:shadow-raised active:cursor-grabbing ${
           isDragging ? 'opacity-0' : ''
         }`}
       >

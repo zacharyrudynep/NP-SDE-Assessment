@@ -7,14 +7,8 @@
     <meta name="description" content="Side Quest: a Kanban board for the tasks between your main quests." />
     <meta name="theme-color" content="#0c0a09" />
     <title>Side Quest</title>
-    <script>
-      // Apply the saved theme before first paint (no light flash in dark mode).
-      try {
-        var t = localStorage.getItem('sidequest-theme')
-        var dark = t !== 'light' && (t !== 'system' || matchMedia('(prefers-color-scheme: dark)').matches)
-        document.documentElement.classList.toggle('dark', dark)
-      } catch (e) {}
-    </script>
+    <!-- Applies the saved theme before first paint (no light flash). Kept external for the CSP. -->
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

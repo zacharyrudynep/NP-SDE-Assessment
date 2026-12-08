@@ -318,7 +318,7 @@ function TaskForm({
       </div>
 
       {confirmingDiscard ? (
-        <footer role="alertdialog" aria-label="Discard changes?" className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-line bg-surface px-5 py-4">
+        <footer role="alertdialog" aria-label="Discard changes?" className="sticky bottom-0 z-20 flex flex-wrap items-center gap-2 border-t border-line bg-surface px-5 py-4">
           <span className="text-sm text-fg-muted">Discard your unsaved changes?</span>
           <div className="ml-auto flex items-center gap-2">
             <button type="button" autoFocus onClick={() => setConfirmingDiscard(false)} className="rounded-lg px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface-hover">
@@ -330,7 +330,7 @@ function TaskForm({
           </div>
         </footer>
       ) : (
-      <footer className="sticky bottom-0 flex items-center gap-2 border-t border-line bg-surface px-5 py-4">
+      <footer className="sticky bottom-0 z-20 flex items-center gap-2 border-t border-line bg-surface px-5 py-4">
         {editing &&
           (confirmingDelete ? (
             <div className="flex items-center gap-2">

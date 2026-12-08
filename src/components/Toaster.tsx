@@ -32,7 +32,7 @@ export function Toaster({ children }: { children: ReactNode }) {
           <div
             key={t.id}
             role={t.kind === 'error' ? 'alert' : 'status'}
-            className="toast-in pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-lg border border-neutral-200 bg-white p-3 shadow-lg shadow-neutral-900/5 dark:border-neutral-800 dark:bg-neutral-900"
+            className="toast-in pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-lg border border-line bg-surface p-3 shadow-raised"
           >
             {t.kind === 'success' ? (
               <CircleCheck className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
@@ -41,7 +41,7 @@ export function Toaster({ children }: { children: ReactNode }) {
             )}
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">{t.title}</p>
-              {t.description && <p className="mt-0.5 text-sm text-neutral-600 dark:text-neutral-400">{t.description}</p>}
+              {t.description && <p className="mt-0.5 text-sm text-fg-muted">{t.description}</p>}
               {t.action && (
                 <button
                   type="button"
@@ -49,7 +49,7 @@ export function Toaster({ children }: { children: ReactNode }) {
                     dismiss(t.id)
                     t.action?.onClick()
                   }}
-                  className="mt-2 text-sm font-medium text-indigo-600 hover:text-indigo-500 dark:text-indigo-400"
+                  className="mt-2 text-sm font-medium text-accent hover:text-accent-hover"
                 >
                   {t.action.label}
                 </button>
@@ -59,7 +59,7 @@ export function Toaster({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => dismiss(t.id)}
               aria-label="Dismiss notification"
-              className="rounded p-0.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+              className="rounded p-0.5 text-fg-subtle hover:bg-surface-hover hover:text-fg"
             >
               <X className="size-4" aria-hidden />
             </button>

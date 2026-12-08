@@ -7,7 +7,7 @@ import type { Task, TaskPriority } from '../types/task'
 
 const PRIORITY_STYLE: Record<TaskPriority, { icon: typeof ArrowUp; className: string }> = {
   high: { icon: ArrowUp, className: 'bg-red-50 text-red-700 ring-red-600/15 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-400/20' },
-  normal: { icon: Equal, className: 'bg-neutral-100 text-neutral-600 ring-neutral-500/10 dark:bg-neutral-800 dark:text-neutral-300 dark:ring-neutral-400/15' },
+  normal: { icon: Equal, className: 'bg-surface-sunken text-fg-muted ring-line' },
   low: { icon: ArrowDown, className: 'bg-sky-50 text-sky-700 ring-sky-600/15 dark:bg-sky-500/10 dark:text-sky-300 dark:ring-sky-400/20' },
 }
 
@@ -15,11 +15,10 @@ const DUE_STYLE: Record<DueState, string> = {
   overdue: 'text-red-700 dark:text-red-300 font-medium',
   today: 'text-amber-700 dark:text-amber-300 font-medium',
   soon: 'text-amber-700 dark:text-amber-300',
-  later: 'text-neutral-500 dark:text-neutral-400',
+  later: 'text-fg-subtle',
 }
 
-const CARD =
-  'w-full rounded-lg border border-neutral-200 bg-white p-3 text-left shadow-xs dark:border-neutral-800 dark:bg-neutral-900'
+const CARD = 'w-full rounded-lg border border-line bg-surface p-3 text-left shadow-card'
 
 export function PriorityBadge({ priority }: { priority: TaskPriority }) {
   const { icon: Icon, className } = PRIORITY_STYLE[priority]
@@ -38,11 +37,11 @@ function CardContent({ task }: { task: Task }) {
   const due = task.due_date ? (done ? 'later' : dueState(task.due_date)) : null
   return (
     <>
-      <p className={`text-sm font-medium leading-snug break-words ${done ? 'text-neutral-500 line-through decoration-neutral-300 dark:text-neutral-400 dark:decoration-neutral-600' : ''}`}>
+      <p className={`text-sm font-medium leading-snug break-words ${done ? 'text-fg-subtle line-through decoration-line-strong' : ''}`}>
         {task.title}
       </p>
       {task.description && (
-        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">{task.description}</p>
+        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-fg-muted">{task.description}</p>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <PriorityBadge priority={task.priority} />
@@ -71,7 +70,7 @@ export function TaskCard({ task, onOpen }: { task: Task; onOpen: (task: Task) =>
   })
 
   return (
-    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className="relative">
+    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className="card-in relative">
       <button
         type="button"
         {...attributes}
@@ -79,7 +78,7 @@ export function TaskCard({ task, onOpen }: { task: Task; onOpen: (task: Task) =>
         aria-roledescription="draggable task"
         aria-describedby="dnd-instructions"
         onClick={() => onOpen(task)}
-        className={`${CARD} cursor-grab touch-manipulation transition-[border-color,box-shadow] hover:border-neutral-300 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 active:cursor-grabbing dark:hover:border-neutral-700 ${
+        className={`${CARD} cursor-grab touch-manipulation transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:border-line-strong hover:shadow-raised active:cursor-grabbing ${
           isDragging ? 'opacity-0' : ''
         }`}
       >
@@ -87,7 +86,7 @@ export function TaskCard({ task, onOpen }: { task: Task; onOpen: (task: Task) =>
       </button>
       {isDragging && (
         // Placeholder showing where the card will land.
-        <div aria-hidden className="absolute inset-0 rounded-lg border-2 border-dashed border-indigo-300 bg-indigo-50/60 dark:border-indigo-500/40 dark:bg-indigo-500/5" />
+        <div aria-hidden className="absolute inset-0 rounded-lg border-2 border-dashed border-accent-line bg-accent-soft" />
       )}
     </li>
   )
@@ -96,7 +95,7 @@ export function TaskCard({ task, onOpen }: { task: Task; onOpen: (task: Task) =>
 /** The card that follows the pointer while dragging. */
 export function TaskCardOverlay({ task }: { task: Task }) {
   return (
-    <div className={`${CARD} rotate-[1.5deg] cursor-grabbing shadow-xl ring-1 shadow-neutral-900/10 ring-indigo-500/30`}>
+    <div className={`${CARD} rotate-[1.5deg] cursor-grabbing border-accent-line shadow-overlay`}>
       <CardContent task={task} />
     </div>
   )

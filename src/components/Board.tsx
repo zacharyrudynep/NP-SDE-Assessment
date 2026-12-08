@@ -18,7 +18,7 @@ import {
 } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CircleAlert, Plus, RotateCw } from 'lucide-react'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { COLUMNS, STATUS_LABEL, type ColumnDef } from '../features/tasks/columns'
 import { describeDataError } from '../features/tasks/errors'
 import { planMove, tasksInColumn } from '../features/tasks/position'
@@ -163,6 +163,45 @@ export function Board({ userId }: { userId: string }) {
     move.moveTask({ taskId: id, ...planMove(id, status, ordered, positions) })
   }
 
+  // "N" opens a new task, unless the user is typing or a dialog is open.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'n' || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
+      const target = e.target as HTMLElement | null
+      if (target?.closest('input, textarea, select, [contenteditable="true"], dialog[open]')) return
+      if (!tasks || dialog || activeId) return
+      e.preventDefault()
+      setDialog({ mode: 'create', status: 'todo' })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [tasks, dialog, activeId])
+
+  // Mobile: track which column is in view, and let the tabs scroll to one.
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const [visibleColumn, setVisibleColumn] = useState<TaskStatus>('todo')
+  const scrollFrame = useRef(0)
+  const onBoardScroll = () => {
+    cancelAnimationFrame(scrollFrame.current)
+    scrollFrame.current = requestAnimationFrame(() => {
+      const el = scrollerRef.current
+      if (!el) return
+      const center = el.scrollLeft + el.clientWidth / 2
+      const sections = [...el.querySelectorAll<HTMLElement>('[data-column]')]
+      const current = sections.find((s) => s.offsetLeft <= center && center < s.offsetLeft + s.offsetWidth)
+      const status = current?.dataset.column
+      if (status && isStatus(status)) setVisibleColumn(status)
+    })
+  }
+  const scrollToColumn = (status: TaskStatus) => {
+    const el = scrollerRef.current
+    const section = el?.querySelector<HTMLElement>(`[data-column="${status}"]`)
+    if (!el || !section) return
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    el.scrollTo({ left: section.offsetLeft - parseFloat(getComputedStyle(el).paddingLeft), behavior: reduce ? 'auto' : 'smooth' })
+    setVisibleColumn(status)
+  }
+
   const announcements: Announcements = {
     onDragStart: ({ active }) => `Picked up ${titleOf(active.id)}.`,
     onDragOver: ({ active, over }) =>
@@ -177,21 +216,23 @@ export function Board({ userId }: { userId: string }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-end justify-between gap-4 px-4 pt-6 pb-4 sm:px-6">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">My board</h1>
-          <p className="mt-0.5 text-sm text-neutral-500 dark:text-neutral-400">
-            {tasks ? `${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}` : 'Loading tasks…'}
+      <div className="flex items-center justify-between gap-4 px-4 pt-5 pb-3 sm:px-6 sm:pt-7 sm:pb-5">
+        <div className="min-w-0">
+          <h1 className="text-lg font-semibold tracking-tight sm:text-xl">My board</h1>
+          <p className="mt-0.5 text-sm text-fg-muted">
+            {tasks ? summarize(tasks) : 'Loading tasks…'}
           </p>
         </div>
         <button
           type="button"
           onClick={() => openCreate()}
           disabled={!tasks}
-          className="inline-flex items-center gap-1.5 rounded-md bg-indigo-600 px-3 py-2 text-sm font-medium text-white shadow-xs hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:opacity-50"
+          aria-keyshortcuts="n"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-accent-fg shadow-card transition-colors hover:bg-accent-hover disabled:opacity-50"
         >
           <Plus className="size-4" aria-hidden />
           New task
+          <kbd className="ml-1 hidden rounded border border-white/25 px-1 font-sans text-[11px] leading-4 text-accent-fg/80 sm:inline">N</kbd>
         </button>
       </div>
 
@@ -202,15 +243,17 @@ export function Board({ userId }: { userId: string }) {
 
       {isError && !tasks ? (
         <div className="px-4 sm:px-6">
-          <div role="alert" className="mx-auto mt-10 max-w-md rounded-xl border border-neutral-200 bg-white p-6 text-center dark:border-neutral-800 dark:bg-neutral-900">
-            <CircleAlert className="mx-auto size-6 text-red-500" aria-hidden />
+          <div role="alert" className="mx-auto mt-10 max-w-md rounded-xl border border-line bg-surface p-6 text-center shadow-card">
+            <span className="mx-auto grid size-10 place-items-center rounded-full bg-red-50 dark:bg-red-500/10">
+              <CircleAlert className="size-5 text-red-600 dark:text-red-400" aria-hidden />
+            </span>
             <h2 className="mt-3 text-base font-semibold">Couldn't load your tasks</h2>
-            <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">{describeDataError(error)}</p>
+            <p className="mt-1 text-sm leading-relaxed text-fg-muted">{describeDataError(error)}</p>
             <button
               type="button"
               onClick={() => refetch()}
               disabled={isRefetching}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 disabled:opacity-60 dark:border-neutral-700 dark:hover:bg-neutral-800"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-sm font-medium transition-colors hover:bg-surface-hover disabled:opacity-60"
             >
               <RotateCw className={`size-3.5 ${isRefetching ? 'animate-spin' : ''}`} aria-hidden />
               Try again
@@ -228,8 +271,11 @@ export function Board({ userId }: { userId: string }) {
           onDragEnd={handleDragEnd}
           onDragCancel={finishDrag}
         >
+          <ColumnTabs items={items} active={visibleColumn} onSelect={scrollToColumn} />
           <div
-            className="flex min-h-0 flex-1 snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-6 sm:px-6 lg:grid lg:snap-none lg:grid-cols-4"
+            ref={scrollerRef}
+            onScroll={onBoardScroll}
+            className="no-scrollbar relative flex min-h-0 flex-1 snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-4 sm:scroll-px-6 sm:px-6 sm:pb-6 md:snap-none lg:grid lg:grid-cols-4 lg:gap-4"
             aria-busy={isPending}
           >
             {COLUMNS.map((column) => (
@@ -253,6 +299,39 @@ export function Board({ userId }: { userId: string }) {
 
       <TaskDialog state={dialog} userId={userId} onClose={() => setDialog(null)} />
     </div>
+  )
+}
+
+function summarize(tasks: readonly Task[]) {
+  if (tasks.length === 0) return 'No tasks yet'
+  const done = tasks.filter((t) => t.status === 'done').length
+  return `${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'} · ${done} done`
+}
+
+/** Mobile only: one column fills the screen; these tabs (or a swipe) switch columns. */
+function ColumnTabs({ items, active, onSelect }: { items: ColumnItems | null; active: TaskStatus; onSelect: (s: TaskStatus) => void }) {
+  return (
+    <nav aria-label="Columns" className="px-4 pb-3 md:hidden">
+      <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface-sunken p-1">
+        {COLUMNS.map((c) => {
+          const selected = c.status === active
+          return (
+            <button
+              key={c.status}
+              type="button"
+              aria-current={selected ? 'true' : undefined}
+              onClick={() => onSelect(c.status)}
+              className={`flex flex-1 shrink-0 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                selected ? 'bg-surface text-fg shadow-card ring-1 ring-line' : 'text-fg-muted hover:text-fg'
+              }`}
+            >
+              {c.title}
+              <span className="tabular-nums text-fg-subtle">{items ? items[c.status].length : ''}</span>
+            </button>
+          )
+        })}
+      </div>
+    </nav>
   )
 }
 
@@ -280,17 +359,16 @@ function Column({
     <section
       ref={setNodeRef}
       aria-labelledby={headingId}
+      data-column={column.status}
       data-drop-target={isDropTarget || undefined}
-      className={`flex w-[85vw] max-w-80 shrink-0 snap-start flex-col rounded-xl p-2 ring-2 ring-inset transition-[background-color,box-shadow] duration-150 sm:w-72 lg:w-auto lg:max-w-none ${
-        isDropTarget
-          ? 'bg-indigo-50 ring-indigo-400/60 dark:bg-indigo-500/10 dark:ring-indigo-400/40'
-          : 'bg-neutral-100/70 ring-transparent dark:bg-neutral-900/60'
+      className={`flex min-h-0 w-[calc(100vw-2rem)] shrink-0 snap-start flex-col rounded-xl border p-1.5 transition-[background-color,border-color] duration-150 md:w-72 lg:w-auto ${
+        isDropTarget ? 'border-accent-line bg-accent-soft' : 'border-transparent bg-surface-sunken'
       }`}
     >
-      <header className="flex items-center gap-2 px-2 pt-1 pb-2">
+      <header className="flex items-center gap-2 px-2 pt-1.5 pb-2.5">
         <span className={`size-2 rounded-full ${column.dot}`} aria-hidden />
-        <h2 id={headingId} className="text-sm font-semibold">{column.title}</h2>
-        <span className="rounded-full bg-neutral-200/80 px-1.5 text-xs font-medium tabular-nums text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400">
+        <h2 id={headingId} className="text-[13px] font-semibold tracking-tight">{column.title}</h2>
+        <span className="min-w-5 rounded-md bg-surface px-1.5 py-px text-center text-xs font-medium tabular-nums text-fg-muted shadow-card">
           {tasks ? tasks.length : '–'}
           <span className="sr-only"> tasks</span>
         </span>
@@ -299,7 +377,7 @@ function Column({
           onClick={onAdd}
           disabled={!tasks}
           aria-label={`Add task to ${column.title}`}
-          className="ml-auto rounded-md p-1 text-neutral-500 hover:bg-neutral-200 hover:text-neutral-800 disabled:opacity-40 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+          className="ml-auto grid size-7 place-items-center rounded-md text-fg-subtle transition-colors hover:bg-surface hover:text-fg disabled:opacity-40"
         >
           <Plus className="size-4" aria-hidden />
         </button>
@@ -309,14 +387,19 @@ function Column({
         <ColumnSkeleton />
       ) : (
         <SortableContext id={columnId(column.status)} items={tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
-          {/* min-h keeps an empty column a usable drop zone */}
-          <ul className="flex min-h-24 flex-1 flex-col gap-2">
+          {/* Scrolls on its own so long columns don't stretch the page; min-h keeps empty columns droppable. */}
+          <ul className="-mx-1 flex min-h-24 flex-1 flex-col gap-2 overflow-y-auto px-1 pt-px pb-1">
             {tasks.map((task) => (
               <TaskCard key={task.id} task={task} onOpen={onOpen} />
             ))}
             {tasks.length === 0 &&
               (isDragging ? (
-                <li aria-hidden className={`grid h-24 place-items-center rounded-lg border border-dashed text-sm ${isDropTarget ? 'border-indigo-400 text-indigo-600 dark:text-indigo-300' : 'border-neutral-300 text-neutral-400 dark:border-neutral-700'}`}>
+                <li
+                  aria-hidden
+                  className={`grid h-24 place-items-center rounded-lg border border-dashed text-sm transition-colors ${
+                    isDropTarget ? 'border-accent text-accent' : 'border-line-strong text-fg-subtle'
+                  }`}
+                >
                   Drop here
                 </li>
               ) : (
@@ -335,13 +418,16 @@ function EmptyColumn({ column, boardEmpty, onAdd }: { column: ColumnDef; boardEm
   // The first column of an empty board doubles as the onboarding prompt.
   if (boardEmpty && column.status === 'todo') {
     return (
-      <div className="rounded-lg border border-dashed border-neutral-300 px-4 py-8 text-center dark:border-neutral-700">
-        <p className="text-sm font-medium">Your board is empty</p>
-        <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">Create your first task to get started.</p>
+      <div className="rounded-lg border border-line bg-surface px-5 py-8 text-center shadow-card">
+        <EmptyIllustration />
+        <p className="mt-4 text-sm font-semibold">Your board is empty</p>
+        <p className="mx-auto mt-1 max-w-56 text-sm leading-relaxed text-fg-muted">
+          Add your first task, then drag it across the board as work moves along.
+        </p>
         <button
           type="button"
           onClick={onAdd}
-          className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500"
+          className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-accent-fg shadow-card transition-colors hover:bg-accent-hover"
         >
           <Plus className="size-4" aria-hidden />
           Create a task
@@ -353,11 +439,29 @@ function EmptyColumn({ column, boardEmpty, onAdd }: { column: ColumnDef; boardEm
     <button
       type="button"
       onClick={onAdd}
-      className="w-full rounded-lg border border-dashed border-neutral-300 px-4 py-6 text-center text-sm text-neutral-500 transition hover:border-neutral-400 hover:text-neutral-700 dark:border-neutral-700 dark:text-neutral-400 dark:hover:border-neutral-600 dark:hover:text-neutral-200"
+      className="group w-full rounded-lg border border-dashed border-line-strong px-4 py-6 text-center text-sm text-fg-subtle transition-colors hover:border-accent-line hover:bg-surface hover:text-fg-muted"
     >
       {column.emptyHint}
-      <span className="mt-1 block font-medium text-indigo-600 dark:text-indigo-400">Add a task</span>
+      <span className="mt-1 flex items-center justify-center gap-1 font-medium text-accent">
+        <Plus className="size-3.5" aria-hidden />
+        Add a task
+      </span>
     </button>
+  )
+}
+
+/** Three stacked cards, drawn with the theme tokens so it works in light and dark. */
+function EmptyIllustration() {
+  return (
+    <svg viewBox="0 0 120 72" className="mx-auto h-16 w-auto" aria-hidden>
+      <rect x="22" y="6" width="76" height="18" rx="5" className="fill-surface-sunken stroke-line" />
+      <rect x="14" y="27" width="92" height="20" rx="5" className="fill-surface stroke-line-strong" />
+      <rect x="22" y="34" width="36" height="4" rx="2" className="fill-line-strong" />
+      <rect x="84" y="33" width="14" height="6" rx="3" className="fill-accent-soft" />
+      <rect x="22" y="50" width="76" height="16" rx="5" className="fill-surface-sunken stroke-line" />
+      <circle cx="104" cy="16" r="9" className="fill-accent" />
+      <path d="M104 12v8M100 16h8" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
+    </svg>
   )
 }
 
@@ -365,10 +469,10 @@ function ColumnSkeleton() {
   return (
     <div className="flex flex-col gap-2" aria-hidden>
       {[0, 1, 2].map((i) => (
-        <div key={i} className="animate-pulse rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
-          <div className="h-3.5 w-3/4 rounded bg-neutral-200 dark:bg-neutral-800" />
-          <div className="mt-2 h-3 w-1/2 rounded bg-neutral-100 dark:bg-neutral-800/70" />
-          <div className="mt-4 h-4 w-14 rounded bg-neutral-100 dark:bg-neutral-800/70" />
+        <div key={i} className="rounded-lg border border-line bg-surface p-3 shadow-card">
+          <div className="h-3.5 w-3/4 animate-pulse rounded bg-surface-sunken" />
+          <div className="mt-2 h-3 w-1/2 animate-pulse rounded bg-surface-sunken" />
+          <div className="mt-4 h-4 w-14 animate-pulse rounded bg-surface-sunken" />
         </div>
       ))}
     </div>

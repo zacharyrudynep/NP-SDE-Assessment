@@ -80,3 +80,50 @@ describe('describeDataError', () => {
     expect(describeDataError({ code: '42P01', message: 'relation "public.tasks" does not exist' })).toMatch(/0001_tasks\.sql/)
   })
 })
+
+import { planMove, positionBetween } from './position'
+
+describe('positionBetween', () => {
+  it('handles empty columns and both ends', () => {
+    expect(positionBetween(undefined, undefined)).toBe(POSITION_STEP)
+    expect(positionBetween(undefined, 1024)).toBe(0)
+    expect(positionBetween(2048, undefined)).toBe(2048 + POSITION_STEP)
+  })
+  it('lands halfway between neighbours', () => {
+    expect(positionBetween(1024, 2048)).toBe(1536)
+  })
+  it('asks for renumbering when there is no room left', () => {
+    expect(positionBetween(1, 1 + 1e-7)).toBeNull()
+  })
+})
+
+describe('planMove', () => {
+  const pos = new Map([['a', 1024], ['b', 2048], ['c', 3072], ['x', 99]])
+  it('moves a single task between neighbours', () => {
+    expect(planMove('x', 'done', ['a', 'x', 'b', 'c'], pos)).toEqual({ status: 'done', updates: [{ id: 'x', position: 1536 }] })
+  })
+  it('puts a task at the top or bottom', () => {
+    expect(planMove('x', 'todo', ['x', 'a'], pos).updates[0].position).toBe(0)
+    expect(planMove('x', 'todo', ['a', 'b', 'c', 'x'], pos).updates[0].position).toBe(3072 + POSITION_STEP)
+    expect(planMove('x', 'todo', ['x'], pos).updates[0].position).toBe(POSITION_STEP)
+  })
+  it('renumbers a crowded column, touching only rows that change', () => {
+    const tight = new Map([['a', 1024], ['b', 1024 + 1e-7], ['x', 5]])
+    expect(planMove('x', 'todo', ['a', 'x', 'b'], tight)).toEqual({
+      status: 'todo',
+      updates: [{ id: 'x', position: 2048 }, { id: 'b', position: 3072 }],
+    })
+  })
+  it('keeps order stable over many inserts at the same spot', () => {
+    const positions = new Map([['a', 1024], ['b', 2048]])
+    let order = ['a', 'b']
+    for (let i = 0; i < 80; i++) {
+      const id = `n${i}`
+      order = [order[0], id, ...order.slice(1)] // always insert right after 'a'
+      positions.set(id, 0)
+      for (const u of planMove(id, 'todo', order, positions).updates) positions.set(u.id, u.position)
+      const values = order.map((k) => positions.get(k) as number)
+      expect(values.every((v, j) => j === 0 || v > values[j - 1])).toBe(true)
+    }
+  })
+})

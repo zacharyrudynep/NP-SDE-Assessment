@@ -1,19 +1,179 @@
+import {
+  closestCorners,
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  MeasuringStrategy,
+  PointerSensor,
+  TouchSensor,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type Announcements,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent,
+  type KeyboardCoordinateGetter,
+  type UniqueIdentifier,
+} from '@dnd-kit/core'
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CircleAlert, Plus, RotateCw } from 'lucide-react'
-import { useState } from 'react'
-import { COLUMNS, type ColumnDef } from '../features/tasks/columns'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { COLUMNS, STATUS_LABEL, type ColumnDef } from '../features/tasks/columns'
 import { describeDataError } from '../features/tasks/errors'
-import { tasksInColumn } from '../features/tasks/position'
-import { useTasks } from '../features/tasks/queries'
-import type { Task, TaskStatus } from '../types/task'
-import { TaskCard } from './TaskCard'
+import { planMove, tasksInColumn } from '../features/tasks/position'
+import { useMoveTask, useTasks } from '../features/tasks/queries'
+import { TASK_STATUSES, type Task, type TaskStatus } from '../types/task'
+import { TaskCard, TaskCardOverlay } from './TaskCard'
 import { TaskDialog, type DialogState } from './TaskDialog'
+import { useToast } from './toast'
+
+type ColumnItems = Record<TaskStatus, string[]>
+
+const columnId = (status: TaskStatus) => `column:${status}`
+const isStatus = (value: string): value is TaskStatus => (TASK_STATUSES as readonly string[]).includes(value)
+
+function groupIds(tasks: readonly Task[]): ColumnItems {
+  return Object.fromEntries(TASK_STATUSES.map((s) => [s, tasksInColumn(tasks, s).map((t) => t.id)])) as ColumnItems
+}
+
+/** Which column an id belongs to: a column droppable id or a task id. */
+function containerOf(id: UniqueIdentifier, items: ColumnItems): TaskStatus | null {
+  const key = String(id)
+  if (key.startsWith('column:')) {
+    const status = key.slice('column:'.length)
+    return isStatus(status) ? status : null
+  }
+  return TASK_STATUSES.find((s) => items[s].includes(key)) ?? null
+}
+
+/**
+ * Arrow Left/Right jump straight to the neighbouring column (dnd-kit's default
+ * can need two presses); Up/Down reorder within a column as usual.
+ */
+const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
+  const { collisionRect, droppableRects } = args.context
+  if ((event.code === 'ArrowRight' || event.code === 'ArrowLeft') && collisionRect) {
+    const centerX = collisionRect.left + collisionRect.width / 2
+    const index = TASK_STATUSES.findIndex((s) => {
+      const r = droppableRects.get(columnId(s))
+      return r && centerX >= r.left && centerX <= r.left + r.width
+    })
+    const next = TASK_STATUSES[index + (event.code === 'ArrowRight' ? 1 : -1)]
+    const rect = next && droppableRects.get(columnId(next))
+    event.preventDefault()
+    if (index === -1 || !rect) return args.currentCoordinates
+    return { x: rect.left + 8, y: rect.top + 40 }
+  }
+  return sortableKeyboardCoordinates(event, args)
+}
 
 export function Board({ userId }: { userId: string }) {
   const { data: tasks, isPending, isError, error, refetch, isRefetching } = useTasks(userId)
   const [dialog, setDialog] = useState<DialogState>(null)
+  const toast = useToast()
+
+  // While dragging, the board renders from this local copy so cards can move
+  // between columns live. It is null when nothing is being dragged.
+  const [dragItems, setDragItems] = useState<ColumnItems | null>(null)
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const dragOrigin = useRef<TaskStatus | null>(null)
+  const lastDragEnd = useRef(0)
+
+  const move = useMoveTask(userId, (message, retry) =>
+    toast({ kind: 'error', title: "Couldn't move the task", description: `${message} The card was put back.`, action: { label: 'Try again', onClick: retry } }),
+  )
+
+  const byId = useMemo(() => new Map((tasks ?? []).map((t) => [t.id, t])), [tasks])
+  const items = useMemo(() => dragItems ?? (tasks ? groupIds(tasks) : null), [dragItems, tasks])
+  const activeTask = activeId ? byId.get(activeId) : undefined
+  const overColumn = activeId && items ? containerOf(activeId, items) : null
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), // a click still opens the card
+    useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 6 } }), // long-press; swipes still scroll
+    useSensor(KeyboardSensor, {
+      coordinateGetter: boardKeyboardCoordinates,
+      keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter'] }, // Enter opens the card
+    }),
+  )
 
   const openCreate = (status: TaskStatus = 'todo') => setDialog({ mode: 'create', status })
-  const openEdit = (task: Task) => setDialog({ mode: 'edit', task })
+  const openEdit = useCallback((task: Task) => {
+    if (Date.now() - lastDragEnd.current < 250) return // ignore the click that ends a drag
+    setDialog({ mode: 'edit', task })
+  }, [])
+
+  const handleDragStart = ({ active }: DragStartEvent) => {
+    if (!tasks) return
+    const grouped = groupIds(tasks)
+    setDragItems(grouped)
+    setActiveId(String(active.id))
+    dragOrigin.current = containerOf(active.id, grouped)
+  }
+
+  // Move the card into another column as soon as it crosses over.
+  const handleDragOver = ({ active, over }: DragOverEvent) => {
+    if (!over) return
+    setDragItems((prev) => {
+      if (!prev) return prev
+      const from = containerOf(active.id, prev)
+      const to = containerOf(over.id, prev)
+      if (!from || !to || from === to) return prev
+      const id = String(active.id)
+      const target = prev[to]
+      const overIndex = target.indexOf(String(over.id))
+      const insertAt = overIndex === -1 ? target.length : overIndex
+      return {
+        ...prev,
+        [from]: prev[from].filter((x) => x !== id),
+        [to]: [...target.slice(0, insertAt), id, ...target.slice(insertAt)],
+      }
+    })
+  }
+
+  const finishDrag = () => {
+    setDragItems(null)
+    setActiveId(null)
+    dragOrigin.current = null
+    lastDragEnd.current = Date.now()
+  }
+
+  const handleDragEnd = ({ active, over }: DragEndEvent) => {
+    const current = dragItems
+    const origin = dragOrigin.current
+    finishDrag()
+    if (!over || !current || !tasks || !origin) return
+
+    const id = String(active.id)
+    const status = containerOf(id, current)
+    if (!status) return
+
+    // Reorder inside the destination column if the card was dropped on another card.
+    let ordered = current[status]
+    const from = ordered.indexOf(id)
+    const to = ordered.indexOf(String(over.id))
+    if (to !== -1 && from !== to) ordered = arrayMove(ordered, from, to)
+
+    const original = groupIds(tasks)
+    const unchanged = status === origin && ordered.join() === original[status].join()
+    if (unchanged) return
+
+    const positions = new Map(tasks.map((t) => [t.id, t.position]))
+    move.moveTask({ taskId: id, ...planMove(id, status, ordered, positions) })
+  }
+
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => `Picked up ${titleOf(active.id)}.`,
+    onDragOver: ({ active, over }) =>
+      over && items ? `${titleOf(active.id)} is over ${STATUS_LABEL[containerOf(over.id, items) ?? 'todo']}.` : undefined,
+    onDragEnd: ({ active, over }) =>
+      over && items ? `${titleOf(active.id)} dropped in ${STATUS_LABEL[containerOf(over.id, items) ?? 'todo']}.` : `${titleOf(active.id)} dropped.`,
+    onDragCancel: ({ active }) => `Moving ${titleOf(active.id)} was cancelled. It is back where it started.`,
+  }
+  function titleOf(id: UniqueIdentifier) {
+    return `task "${byId.get(String(id))?.title ?? ''}"`
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -27,7 +187,7 @@ export function Board({ userId }: { userId: string }) {
         <button
           type="button"
           onClick={() => openCreate()}
-          disabled={isPending || isError}
+          disabled={!tasks}
           className="inline-flex items-center gap-1.5 rounded-md bg-indigo-600 px-3 py-2 text-sm font-medium text-white shadow-xs hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:opacity-50"
         >
           <Plus className="size-4" aria-hidden />
@@ -35,7 +195,12 @@ export function Board({ userId }: { userId: string }) {
         </button>
       </div>
 
-      {isError ? (
+      <p id="dnd-instructions" className="sr-only">
+        Press Enter to open the task. Press Space to pick it up, use the arrow keys to move it between columns, then
+        press Space again to drop it, or Escape to cancel.
+      </p>
+
+      {isError && !tasks ? (
         <div className="px-4 sm:px-6">
           <div role="alert" className="mx-auto mt-10 max-w-md rounded-xl border border-neutral-200 bg-white p-6 text-center dark:border-neutral-800 dark:bg-neutral-900">
             <CircleAlert className="mx-auto size-6 text-red-500" aria-hidden />
@@ -53,21 +218,37 @@ export function Board({ userId }: { userId: string }) {
           </div>
         </div>
       ) : (
-        <div
-          className="flex min-h-0 flex-1 snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-6 sm:px-6 lg:grid lg:snap-none lg:grid-cols-4"
-          aria-busy={isPending}
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCorners}
+          measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
+          accessibility={{ announcements, screenReaderInstructions: { draggable: '' } }}
+          onDragStart={handleDragStart}
+          onDragOver={handleDragOver}
+          onDragEnd={handleDragEnd}
+          onDragCancel={finishDrag}
         >
-          {COLUMNS.map((column) => (
-            <Column
-              key={column.status}
-              column={column}
-              tasks={tasks ? tasksInColumn(tasks, column.status) : null}
-              boardEmpty={tasks?.length === 0}
-              onAdd={() => openCreate(column.status)}
-              onOpen={openEdit}
-            />
-          ))}
-        </div>
+          <div
+            className="flex min-h-0 flex-1 snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-6 sm:px-6 lg:grid lg:snap-none lg:grid-cols-4"
+            aria-busy={isPending}
+          >
+            {COLUMNS.map((column) => (
+              <Column
+                key={column.status}
+                column={column}
+                tasks={items ? (items[column.status].map((id) => byId.get(id)).filter(Boolean) as Task[]) : null}
+                boardEmpty={tasks?.length === 0}
+                isDropTarget={overColumn === column.status}
+                isDragging={activeId !== null}
+                onAdd={() => openCreate(column.status)}
+                onOpen={openEdit}
+              />
+            ))}
+          </div>
+          <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' }}>
+            {activeTask ? <TaskCardOverlay task={activeTask} /> : null}
+          </DragOverlay>
+        </DndContext>
       )}
 
       <TaskDialog state={dialog} userId={userId} onClose={() => setDialog(null)} />
@@ -79,20 +260,32 @@ function Column({
   column,
   tasks,
   boardEmpty,
+  isDropTarget,
+  isDragging,
   onAdd,
   onOpen,
 }: {
   column: ColumnDef
   tasks: Task[] | null
   boardEmpty: boolean
+  isDropTarget: boolean
+  isDragging: boolean
   onAdd: () => void
   onOpen: (task: Task) => void
 }) {
+  const { setNodeRef } = useDroppable({ id: columnId(column.status), data: { type: 'column' } })
   const headingId = `col-${column.status}`
+
   return (
     <section
+      ref={setNodeRef}
       aria-labelledby={headingId}
-      className="flex w-[85vw] max-w-80 shrink-0 snap-start flex-col rounded-xl bg-neutral-100/70 p-2 sm:w-72 lg:w-auto lg:max-w-none dark:bg-neutral-900/60"
+      data-drop-target={isDropTarget || undefined}
+      className={`flex w-[85vw] max-w-80 shrink-0 snap-start flex-col rounded-xl p-2 ring-2 ring-inset transition-[background-color,box-shadow] duration-150 sm:w-72 lg:w-auto lg:max-w-none ${
+        isDropTarget
+          ? 'bg-indigo-50 ring-indigo-400/60 dark:bg-indigo-500/10 dark:ring-indigo-400/40'
+          : 'bg-neutral-100/70 ring-transparent dark:bg-neutral-900/60'
+      }`}
     >
       <header className="flex items-center gap-2 px-2 pt-1 pb-2">
         <span className={`size-2 rounded-full ${column.dot}`} aria-hidden />
@@ -114,14 +307,25 @@ function Column({
 
       {tasks === null ? (
         <ColumnSkeleton />
-      ) : tasks.length === 0 ? (
-        <EmptyColumn column={column} boardEmpty={boardEmpty} onAdd={onAdd} />
       ) : (
-        <ul className="flex flex-col gap-2">
-          {tasks.map((task) => (
-            <TaskCard key={task.id} task={task} onOpen={onOpen} />
-          ))}
-        </ul>
+        <SortableContext id={columnId(column.status)} items={tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+          {/* min-h keeps an empty column a usable drop zone */}
+          <ul className="flex min-h-24 flex-1 flex-col gap-2">
+            {tasks.map((task) => (
+              <TaskCard key={task.id} task={task} onOpen={onOpen} />
+            ))}
+            {tasks.length === 0 &&
+              (isDragging ? (
+                <li aria-hidden className={`grid h-24 place-items-center rounded-lg border border-dashed text-sm ${isDropTarget ? 'border-indigo-400 text-indigo-600 dark:text-indigo-300' : 'border-neutral-300 text-neutral-400 dark:border-neutral-700'}`}>
+                  Drop here
+                </li>
+              ) : (
+                <li>
+                  <EmptyColumn column={column} boardEmpty={boardEmpty} onAdd={onAdd} />
+                </li>
+              ))}
+          </ul>
+        </SortableContext>
       )}
     </section>
   )
@@ -149,7 +353,7 @@ function EmptyColumn({ column, boardEmpty, onAdd }: { column: ColumnDef; boardEm
     <button
       type="button"
       onClick={onAdd}
-      className="rounded-lg border border-dashed border-neutral-300 px-4 py-6 text-center text-sm text-neutral-500 transition hover:border-neutral-400 hover:text-neutral-700 dark:border-neutral-700 dark:text-neutral-400 dark:hover:border-neutral-600 dark:hover:text-neutral-200"
+      className="w-full rounded-lg border border-dashed border-neutral-300 px-4 py-6 text-center text-sm text-neutral-500 transition hover:border-neutral-400 hover:text-neutral-700 dark:border-neutral-700 dark:text-neutral-400 dark:hover:border-neutral-600 dark:hover:text-neutral-200"
     >
       {column.emptyHint}
       <span className="mt-1 block font-medium text-indigo-600 dark:text-indigo-400">Add a task</span>
